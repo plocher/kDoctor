@@ -1,59 +1,71 @@
-# kdoctor — KiCad project health checker
+# kdoctor — KiCad project quality mentor
 
-Structural and electrical health auditing for KiCad 9/10 projects:
-run ERC/DRC headlessly, group and explain findings, detect latent
-defects no built-in check covers (orphan sheets, duplicate references,
-pad/pin parity, off-grid artifacts, exclusion hygiene), verify that
-edits changed only what they were supposed to change, and apply
-provably-safe fixes.
+**Help pretend to be a good PCB designer.**
 
-Born from a real cleanup session (2026-07-02/03) that took
-`cpNode-Xiao-68x90` from 16 ERC violations and undocumented DRC
-exclusions to fully clean — and surfaced a half-mil Eagle-import wire
-break, a floating FET thermal pad, and silent BOM-field regressions
-along the way. See [`docs/CONTEXT.md`](docs/CONTEXT.md) for the full
-case study.
+kdoctor improves KiCad project source quality through policy enforcement, domain knowledge mentorship, and mechanical remediation. It validates internal project correctness — the foundation that enables downstream tools like jBOM (fabrication/inventory) and kproj (publishing) to succeed.
+
+## What it does
+
+**For designers who make mistakes** (most of us):
+- Detects structural and electrical health issues beyond built-in ERC/DRC
+- Explains root causes and design-time best practices
+- Offers contextual fixes with confidence scoring
+- Automates safe repairs, guides user through judgment-requiring issues
+
+**For designers who don't make mistakes**:
+- Adds no value. You don't need kdoctor.
+
+## Vision
+
+Interactive companion tool (KiCad plugin or standalone app) that maintains a live issue list and offers [check → choose → evaluate → fix → verify] workflow. No gates or blockers — just current project state and available actions, like an IDE linter panel for your PCB.
 
 ## Status
 
-**Phase 0 — scope capture.** This repo is the baseline: context,
-check inventory, fix doctrine, and architecture recommendation.
-No implementation yet. Next steps follow the house methodology:
+**Phase 1 spike in progress.** Validating interactive GUI mentor model, KiCad integration approaches, and fixer marketplace architecture. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for spike definition of done.
 
-- Phase 1 — analysis (jBOM service reuse map for doctor checks)
-- Phase 2 — grilling / glossary lock
-- Phase 3 — PRD + architecture proposal
-- Phase 4+ — adversarial review, issue breakdown, TDD implementation
+**What exists today**:
+- Founding case study documenting proven workflow ([`docs/CONTEXT.md`](docs/CONTEXT.md))
+- Check inventory from real cleanup session ([`docs/CHECKS.md`](docs/CHECKS.md))
+- Fix doctrine as automation north star ([`docs/DOCTRINE.md`](docs/DOCTRINE.md))
+- Two POC scripts proving safe auto-fix pattern ([`poc/`](poc/))
 
-## Ecosystem placement
+**What's being proven**:
+- Can kdoctor run alongside KiCad and fix open projects?
+- Does detector→reporter→fixer→validator pattern generalize?
+- Is fixer marketplace (multiple options + voting) viable?
+- What checks reach Tier 1 auto-fix vs. stuck at Tier 2/3?
 
-kdoctor is the third audit domain in a small tool family:
+## Founding case study
 
-- **jBOM** (`~/Dropbox/KiCad/jBOM`, MIT, PyPI) — BOM/inventory/fab;
-  owns library-quality KiCad file readers, project resolution, and the
-  `audit` → findings → `annotate --repairs` pattern
-- **kproj** (`~/Dropbox/KiCad/kproj`, MIT) — Jekyll publisher; already
-  plans to surface audit + DRC/ERC on version pages, never blocking
-- **kdoctor** (this) — structural/electrical health
+Born from cleaning up `cpNode-Xiao-68x90` (2026-07-02/03): 16 ERC violations + undocumented DRC exclusions → fully clean. Along the way, surfaced:
+- Half-mil Eagle-import wire break (invisible open circuit)
+- Floating FET thermal pad (hardware risk)
+- Silent BOM field regressions (caught only by netlist components diff)
 
-Recommended implementation home is **inside jBOM as BOM-free
-services** plus a `jbom doctor` CLI subcommand, with an agent skill as
-the judgment layer, and an eventual `kicad-core` extraction once three
-consumers prove the API shape. Rationale and constraints in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Every check in [`docs/CHECKS.md`](docs/CHECKS.md) and doctrine in [`docs/DOCTRINE.md`](docs/DOCTRINE.md) comes from this real session.
+
+## Relationship to jBOM and kproj
+
+**Quality dependency chain**:
+```
+kdoctor (optional, for messy projects)
+   ↓ produces clean KiCad source
+jBOM (fab/inventory, needs clean component attributes)
+   ↓ produces fabrication data
+kproj (publishes project views)
+```
+
+**Phase 1**: kdoctor is standalone, reusing jBOM primitives opportunistically (sexpdata, project resolution, kicad-cli locator)
+
+**Phase 2**: Extract shared `kicad-primitives` library when usage evidence proves API surface
 
 ## Documents
 
-- [`docs/CONTEXT.md`](docs/CONTEXT.md) — founding case study, discovered
-  workflow, KiCad 10 file-format and CLI facts learned the hard way
-- [`docs/CHECKS.md`](docs/CHECKS.md) — check inventory: session-proven
-  and planned, with detection methods
-- [`docs/DOCTRINE.md`](docs/DOCTRINE.md) — the fix doctrine: what
-  correct schematics do, and what should have been done at design time
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — where the code
-  lives, skill design, model economics, KiCad 11 API strategy
-- [`poc/`](poc/) — session-proven prototype scripts (reference
-  material for Phase 6, not production code)
+- **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** — mission, phased evolution, spike definition of done, three automation tiers
+- **[`docs/CHECKS.md`](docs/CHECKS.md)** — detector catalog with tier annotations and extensibility goals
+- **[`docs/DOCTRINE.md`](docs/DOCTRINE.md)** — fix doctrine structured as automation spec (detection/classification/fix/validation per entry)
+- **[`docs/CONTEXT.md`](docs/CONTEXT.md)** — founding case study, verified workflow, KiCad 10 mechanics learned the hard way
+- **[`poc/`](poc/)** — proof-of-concept scripts (power ref renumbering, ERC/DRC summarizer)
 
 ## License
 
