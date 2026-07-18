@@ -1,62 +1,126 @@
 # Architecture recommendation
 
-## The three audit domains
+## kdoctor's mission: internal KiCad project quality
 
-Three sibling audit efforts now exist, sharing one engine shape
-(scan → typed findings → report → optional repair):
+kdoctor is a **quality mentorship tool** for KiCad PCB designers. It
+improves the source quality of KiCad projects through:
 
-1. **BOM/field quality** — jBOM `audit` / `annotate --repairs` (shipped)
-2. **Metadata hygiene** — kproj phase-1 prototype
-   (`kproj/docs/phase1/audit-rerun/`), seed of kproj's `--dry-run` lint
-3. **Structural/electrical health** — kdoctor (this effort)
+- **Policy enforcement**: projects shouldn't have unaddressed ERC/DRC
+  items; exclusions should be minimal and well-justified
+- **Domain knowledge**: mentor users on root causes so they don't
+  repeat mistakes
+- **Mechanical remediation**: automate high-confidence fixes, guide
+  users through recipes for judgment-requiring issues
 
-## Where the code lives: jBOM services + `jbom doctor`
+With a "good" designer who doesn't make mistakes, kdoctor adds no
+value. For the rest of us, it's a tool to help pretend to be one.
 
-Implement kdoctor's deterministic layer **inside jBOM** as new
-adapter-neutral services plus a `doctor` CLI subcommand, not as a
-standalone package. Rationale:
+## The quality dependency chain
 
-- jBOM already owns the primitives (verified in kproj's reuse map,
-  `kproj/docs/phase1/jbom-reuse-map.md`): pure-Python sch/pcb readers
-  (`sexpdata`, no SWIG — CI-safe), project resolution
-  (`resolve_pcb_input`, `ProjectContext` with hierarchical sheet
-  enumeration and `is_locked`), `sexp_parser`, the `Diagnostic` type,
-  a kicad-cli locator, frozen request/result dataclass conventions,
-  mature pytest+behave+semantic-release infra.
-- kproj *consumes* DRC/ERC/audit findings for its version pages
-  ("surfaced, never blocking") — jBOM produces, kproj publishes.
-  This resolves kproj open question #7 (who generates drc/erc.json).
-- License is uniform **MIT** across jBOM/kproj/kdoctor
-  (jBOM's stale AGPL metadata corrected in plocher/jBOM#335), so
-  import/vendor/extract decisions carry no copyleft constraints.
+kdoctor validates **upstream** of jBOM and kproj:
 
-New services needed (gaps in jBOM today):
+```
+kdoctor (optional, for messy projects)
+   ↓ produces clean KiCad source files
+jBOM (needs clean component attributes for fab/inventory)
+   ↓ produces inventory/fabrication data
+kproj (publishes high-quality project views)
+```
 
-- ERC/DRC runner + JSON report parser (subprocess `kicad-cli`,
-  pattern already established by `gerber_service`)
+Once a project is clean, jBOM and kproj benefit; they no longer
+**need** kdoctor's help. kdoctor's scope is internal KiCad project
+correctness — poor source quality makes for poor downstream outcomes.
+
+## Phased evolution
+
+### Phase 1: Proof-of-concept spike
+
+**Goal**: Validate the mentorship model works; discover what
+primitives are actually needed; measure how far deterministic tooling
+can go before hitting the "need an LLM" wall.
+
+**Implementation**: Standalone POC scripts in `poc/` + agent skill
+wrapping them + DOCTRINE.md knowledge. **Reuse jBOM services
+opportunistically when easy** (sexpdata, project resolution,
+kicad-cli locator, etc.); avoid getting stuck on integration details.
+
+**Non-goals**: DRY obsession, heavy TDD scaffolding, formal project
+management, production packaging. This is a spike — focus on
+discovering if these aspirations are reachable in simple, scalable,
+maintainable forms.
+
+**Success criteria**:
+1. Maximize deterministic coverage (auto-fixes + guided workflows)
+2. Document the judgment boundary (where checks require LLM/human)
+3. Prove the model against real messy projects
+4. Plot foundation for extensible detection/remediation system
+5. Extract lessons learned → inform Phase 2 design
+
+**Approach**: Vertical tracer bullets (per Matt Pocock methodology).
+Build 3-5 complete detector→reporter→fixer→validator slices
+end-to-end, refining the pattern as we go. Let real messy KiCad
+projects (starting with `~/Dropbox/KiCad/projects`) drive next slice
+priorities rather than pre-committing to a feature list.
+
+### Phase 2: Shared primitives library
+
+**Trigger**: When Phase 1 proves the model works and kdoctor/jBOM/kproj
+usage reveals stable primitive contracts.
+
+**Action**: Extract jBOM's `services/` + `common/` layers into a
+neutral **`kicad-primitives`** library. Then:
+- jBOM becomes "kicad-primitives + fab/inventory focus"
+- kproj becomes "kicad-primitives + publishing focus"
+- kdoctor becomes "kicad-primitives + quality mentorship focus"
+
+**License**: Uniform MIT across all three (jBOM's stale AGPL metadata
+corrected in plocher/jBOM#335), so extraction carries no copyleft
+constraints.
+
+**Timing**: Do **not** extract preemptively. Wait for third-consumer
+usage evidence to prove the API surface.
+
+## Primitives kdoctor will need
+
+Gaps in jBOM today that kdoctor Phase 1 will discover requirements for:
+
+- ERC/DRC runner + JSON report parser (subprocess `kicad-cli`)
 - Netlist exporter/parser (nets + components sections)
-- `.kicad_pro` JSON reader — jBOM currently has zero `.kicad_pro`
-  code; this same reader closes kproj's `text_variables`/`${STATUS}`
-  gap (reuse-map §4.2). One reader, two consumers.
+- `.kicad_pro` JSON reader (also closes kproj's `text_variables` gap)
 - Structure audits per CHECKS.md
-- Public `find_kicad_cli()` extraction (also kproj open question #4)
+- Public `find_kicad_cli()` extraction
 
-## The one non-negotiable discipline
+Phase 1 validates these needs; Phase 2 decides where they live.
 
-**Doctor services must be BOM-free**: zero imports from inventory,
-fabricator, or supplier modules. Enforce with an import-linter rule in
-CI from the first commit. This keeps the latent two-package structure
-honest and makes the eventual split mechanical.
+## The three tiers of automation
 
-## The future split: `kicad-core`
+Phase 1's key research question: **How far can deterministic tooling
+go before requiring LLM judgment?**
 
-jBOM's `services/` + `common/` layers are already a de-facto KiCad
-file API wearing an application's name. Do **not** extract
-preemptively — extract when the third consumer's usage evidence
-(jBOM-domain, kproj, doctor) has proven the API surface. At split
-time: choose the core library's license deliberately (all-MIT now
-makes this easy), and keep frozen request/result dataclasses as the
-stable contract so the split is a package rename, not a redesign.
+**Tier 1: Deterministic detection + safe auto-fix**
+- Power reference renumbering (proven in `poc/renumber_power_refs.py`)
+- Duplicate reference detection
+- Orphan sheet detection
+- Off-grid artifact detection
+- Trace cleanup (overlapping segments)
+
+**Tier 2: Deterministic detection + user-guided fix**
+- ERC/DRC grouping + reporting (proven in `poc/erc_drc_summary.py`)
+- Missing exclusion comments (detection only)
+- Pad-without-pin audit (needs component knowledge: EP vs NC)
+- Library dependency audit
+- Parity drift reporting
+
+**Tier 3: Requires judgment (the "agent wall")**
+- "Why is this power pin not driven?" → understanding power topology
+- "Should I use PWR_FLAG or fix the pin type?" → doctrine knowledge
+- "Is this exclusion legitimate?" → design intent understanding
+- Root cause explanation + prevention education
+
+Phase 1 pushes Tier 1 and Tier 2 as far as possible; measures where
+Tier 3 begins. Additional Tier 1 opportunities will emerge from using
+the spike tools on real projects (e.g. existing KiCad tools users
+often overlook).
 
 ## KiCad 11 official API
 
@@ -69,17 +133,32 @@ interaction — the founding session's entire "user drives eeschema,
 agent verifies" loop is the automation target: doctor's growth path is
 driving those GUI edits itself.
 
-## The agent skill (judgment layer)
+## Agent wrapper vs. LLM-in-the-loop (Phase 1 open question)
 
-Thin skill (planned home: `~/.agents/skills/kicad-doctor/`) that:
+The founding case study used **agent-wrapped tooling**: Warp agent +
+kicad-cli + manual judgment. This worked but was expensive and not
+scalable to other users.
 
-- runs `jbom doctor` (or, until it exists, the raw `kicad-cli` +
-  `poc/` recipes) and interprets grouped findings
-- carries DOCTRINE.md as its knowledge base
-- orchestrates the baseline → edit → diff → verify → advance loop,
-  choosing GUI-for-geometry vs script-for-cosmetic per the doctrine
-- knows the diagnosis quirks (marker anchoring, orphan-exclusion echo,
-  v10 pad-net format) that make raw reports misleading
+Phase 1 will discover whether kdoctor becomes:
+
+**Model A: Agent-wrapped tool**
+- kdoctor = deterministic CLI (POC scripts)
+- Warp agent skill reads DOCTRINE.md + invokes kdoctor
+- Agent provides judgment/interpretation
+- User interacts with agent, agent drives tool
+
+**Model B: LLM-in-the-loop tool**
+- kdoctor = application hosting local LLM internally
+- Tool makes judgment calls using model + DOCTRINE.md
+- User interacts directly with kdoctor CLI
+
+**Model C: Hybrid / deferred**
+- Push deterministic tooling (Tier 1/2) as far as possible
+- Discover where judgment is actually needed
+- Defer LLM integration decision until evidence shows ROI
+
+Phase 1 does not pre-commit to a model. The spike will reveal when
+judgment is needed, what the token budget is, and what UX makes sense.
 
 ## Model economics
 
