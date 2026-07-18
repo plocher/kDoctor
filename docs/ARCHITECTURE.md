@@ -57,10 +57,36 @@ maintainable forms.
 5. Extract lessons learned → inform Phase 2 design
 
 **Approach**: Vertical tracer bullets (per Matt Pocock methodology).
-Build 3-5 complete detector→reporter→fixer→validator slices
-end-to-end, refining the pattern as we go. Let real messy KiCad
-projects (starting with `~/Dropbox/KiCad/projects`) drive next slice
-priorities rather than pre-committing to a feature list.
+Build complete detector→reporter→fixer→validator slices end-to-end,
+refining the pattern as we go. Let real messy KiCad projects
+(starting with `~/Dropbox/KiCad/projects`) drive priorities rather
+than pre-committing to a feature list.
+
+**Deliverable**: Working tool (not just scripts) demonstrating
+[check → choose → evaluate → fix → verify] loop on multiple check
+types.
+
+**Proof points** (must demonstrate, not just document):
+A. Interactive issue tracker showing current state across multiple check types
+B. KiCad integration (plugin/IPC/file-based) applying fixes
+C. Fixer marketplace with multiple options + confidence scoring
+
+**Decision questions** (must answer definitively):
+1. Can kdoctor run alongside KiCad and fix open projects, or batch-only?
+2. Plugin viable, or standalone app required?
+3. Does detector→reporter→fixer→validator pattern generalize?
+4. Can problem shapes be classified mechanically?
+5. Does fixer marketplace (multiple options + voting) work?
+6. What % of checks reach Tier 1 auto-fix vs. stuck at Tier 2/3?
+7. Can new checks be added without modifying core engine?
+8. What primitives needed from jBOM vs. built in kdoctor?
+
+**Completion criteria**: Working tool exists + definitive answers to
+questions 1-8 documented in `docs/SPIKE1-FINDINGS.md` + CHECKS.md
+updated with automation status.
+
+**Not success**: Collection of standalone poc/ scripts without
+integrated [check/choose/evaluate/fix/verify] process.
 
 ### Phase 2: Shared primitives library
 
