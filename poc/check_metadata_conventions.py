@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Check KiCad project metadata/worksheet conventions for Spike-1."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+KNOWN_COMPANIES = {"mrcs", "spcoast"}
+EXPECTED_PAPER = "USLetter"
+COMMENT9_TAXONOMY = {"experimental", "active", "retired", "broken", "private"}
+COMMENT9_REPLACED_BY_RE = re.compile(r"^replaced-by:\S+$")
+CONDITIONAL_REQUIRED_STATES = {"active", "retired"}
+DATE_RE = re.compile(r"^\d{4}\.\d{2}$")
+SCH_REV_RE = re.compile(r"^\d+\.\d+(?:\.\d+)?$")
+
+
+@dataclass(frozen=True)
+class TitleBlock:
+    title: str
+    company: str
+    date: str
+    revision: str
+    comments: dict[int, str]
+
+
+@dataclass(frozen=True)
+class Finding:
+    code: str
+    message: str
+
+
+def _extract_balanced_block(text: str, key: str) -> str | None:
+    start = text.find(key)
+    if start < 0:
+        return None
+    depth = 0
+    i = start
+    begun = False
+    while i < len(text):
+        char = text[i]
+        if char == "(":
+            depth += 1
+            begun = True
+        elif char == ")":
+            depth -= 1
+            if begun and depth == 0:
+                return text[start : i + 1]
+        i += 1
+    return None
+
+
+def _extract_string_field(block: str, names: tuple[str, ...]) -> str:
+    for name in names:
+        match = re.search(rf'\({name}\s+"([^"]*)"\)', block)
+        if match:
+            return match.group(1).strip()
+    return ""
+
+
+def _parse_title_block(text: str) -> TitleBlock:
+    block = _extract_balanced_block(text, "(title_block")
+    if block is None:
+        return TitleBlock(title="", company="", date="", revision="", comments={})
+    comments: dict[int, str] = {}
+    for match in re.finditer(r'\(comment\s+(\d+)\s+"([^"]*)"\)', block):
+        comments[int(match.group(1))] = match.group(2).strip()
+    return TitleBlock(
+        title=_extract_string_field(block, ("title",)),
+        company=_extract_string_field(block, ("company",)),
+        date=_extract_string_field(block, ("date", "issue_date")),
+        revision=_extract_string_field(block, ("rev", "revision")),
+        comments=comments,
+    )
+
+
+def _parse_paper(text: str) -> str:
+    match = re.search(r'\(paper\s+"([^"]+)"', text)
+    if not match:
+        return ""
+    return match.group(1).strip()
+
+
+def _parse_project_file(path: Path) -> tuple[str, str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    sch_wks = str(data.get("schematic", {}).get("page_layout_descr_file", "") or "").strip()
+    pcb_wks = str(data.get("pcbnew", {}).get("page_layout_descr_file", "") or "").strip()
+    return sch_wks, pcb_wks
+
+
+def _matches_company_worksheet(company: str, worksheet_path: str) -> bool:
+    company_key = company.lower()
+    worksheet_name = Path(worksheet_path).name.lower()
+    if company_key == "mrcs":
+        return "mrcs" in worksheet_name
+    if company_key == "spcoast":
+        return "spcoast" in worksheet_name
+    return False
+
+
+def _validate_comment9(value: str) -> bool:
+    return value in COMMENT9_TAXONOMY or bool(COMMENT9_REPLACED_BY_RE.match(value))
+
+
+def _requires_conditional_fields(value: str) -> bool:
+    return value in CONDITIONAL_REQUIRED_STATES or bool(COMMENT9_REPLACED_BY_RE.match(value))
+
+
+def run(project_dir: Path) -> list[Finding]:
+    findings: list[Finding] = []
+    base = project_dir.name
+    sch_path = project_dir / f"{base}.kicad_sch"
+    pcb_path = project_dir / f"{base}.kicad_pcb"
+    pro_path = project_dir / f"{base}.kicad_pro"
+
+    sch_text = sch_path.read_text(encoding="utf-8") if sch_path.exists() else ""
+    pcb_text = pcb_path.read_text(encoding="utf-8") if pcb_path.exists() else ""
+    sch_tb = _parse_title_block(sch_text)
+    pcb_tb = _parse_title_block(pcb_text)
+    sch_paper = _parse_paper(sch_text)
+    pcb_paper = _parse_paper(pcb_text)
+    sch_wks, pcb_wks = _parse_project_file(pro_path) if pro_path.exists() else ("", "")
+
+    company = (sch_tb.company or pcb_tb.company).strip()
+    company_key = company.lower()
+
+    if company_key not in KNOWN_COMPANIES:
+        findings.append(Finding("company_unknown", "Company not MRCS or SPCoast"))
+        return findings
+
+    for domain, worksheet_path in (("schematic", sch_wks), ("pcb", pcb_wks)):
+        if not worksheet_path:
+            findings.append(
+                Finding(
+                    "worksheet_missing",
+                    f"{domain} worksheet file is empty and must match company '{company}'",
+                )
+            )
+            continue
+        if not _matches_company_worksheet(company_key, worksheet_path):
+            findings.append(
+                Finding(
+                    "worksheet_company_mismatch",
+                    f"{domain} worksheet '{worksheet_path}' does not match company '{company}'",
+                )
+            )
+
+    if sch_paper != EXPECTED_PAPER:
+        findings.append(
+            Finding("paper_size_sch", f"schematic paper is '{sch_paper or '(missing)'}', expected '{EXPECTED_PAPER}'")
+        )
+    if pcb_paper != EXPECTED_PAPER:
+        findings.append(
+            Finding("paper_size_pcb", f"pcb paper is '{pcb_paper or '(missing)'}', expected '{EXPECTED_PAPER}'")
+        )
+
+    comment9 = (sch_tb.comments.get(9) or pcb_tb.comments.get(9) or "").strip().lower()
+    if not _validate_comment9(comment9):
+        findings.append(
+            Finding(
+                "comment9_taxonomy",
+                "Comment9 must be one of {experimental, active, retired, broken, private, replaced-by:<X>}",
+            )
+        )
+
+    if _requires_conditional_fields(comment9):
+        issue_date = (sch_tb.date or pcb_tb.date).strip()
+        sch_rev = sch_tb.revision.strip()
+        pcb_rev = pcb_tb.revision.strip()
+        designer = (sch_tb.comments.get(1) or pcb_tb.comments.get(1) or "").strip()
+        summary = (sch_tb.comments.get(2) or pcb_tb.comments.get(2) or "").strip()
+
+        if not DATE_RE.match(issue_date):
+            findings.append(
+                Finding("issue_date_format", f"Issue Date must be YYYY.MM; found '{issue_date or '(missing)'}'")
+            )
+
+        if not SCH_REV_RE.match(sch_rev):
+            findings.append(
+                Finding("sch_revision_format", f"Schematic revision must be x.y or x.y.z; found '{sch_rev or '(missing)'}'")
+            )
+
+        if not sch_rev or not pcb_rev or not re.fullmatch(rf"{re.escape(sch_rev)}[A-Z]+", pcb_rev):
+            findings.append(
+                Finding(
+                    "pcb_revision_relation",
+                    f"PCB revision must be schematic revision + ALPHA suffix (e.g. {sch_rev or '3.0'}A); found '{pcb_rev or '(missing)'}'",
+                )
+            )
+
+        if not designer:
+            findings.append(Finding("comment1_required", "Comment1 (Designer Name) must be non-empty for active projects"))
+        if not summary:
+            findings.append(Finding("comment2_required", "Comment2 (short description) must be non-empty for active projects"))
+
+    return findings
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project-dir", required=True, help="Path to KiCad project directory")
+    args = parser.parse_args()
+
+    findings = run(Path(args.project_dir))
+    print(f"findings={len(findings)}")
+    for finding in findings:
+        print(f"- [{finding.code}] {finding.message}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
