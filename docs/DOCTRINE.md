@@ -37,7 +37,26 @@ break the driver chain by construction.
 1. **Add PWR_FLAG** (safe, recommended for passive entry points)
    - Confidence: HIGH when entry is connector/passive/FET
    - Risk: none (PWR_FLAG is declaration only)
-   - User action: place symbol on schematic at entry point
+   - Placement policy (net-reuse-first, per Step-03/04 pathfinding):
+     a. Export the netlist (`kicad-cli sch export netlist`) and find
+        the net containing the undriven pin.
+     b. If any *other* member of that net is already a power-type
+        symbol (ref matching `#PWR*`/`#FLG*`/`#V*`, or `lib_id`
+        starting `power:`), anchor the new PWR_FLAG at that symbol's
+        own `(at x y)` -- power symbols place their pin at local
+        origin, so this needs **no** geometry transform and is fully
+        mechanical today.
+     c. If no existing power symbol is on the net, do **not** guess a
+        placement. Absolute pin-position resolution for an arbitrary
+        multi-pin symbol (instance `(at x y rotation, mirror)` composed
+        with the library pin's local `(at x y rotation)`) is a real,
+        unbuilt primitive -- the finding should instead carry the net
+        name and every other member (ref, pin, lib_id) as candidate
+        anchor points, so a future arbiter/fixer-voting mechanism can
+        present the choice to a human rather than the checker guessing.
+   - User action (until (c)'s arbiter exists): Inform the user to
+     manually edit the sch and give them the full context and rationale
+     to help them understand what to do and why
 2. **Change pin type to power_out** (requires library edit)
    - Confidence: MEDIUM when entry is true source (barrel jack center)
    - Risk: affects sibling projects using same symbol
@@ -50,7 +69,13 @@ break the driver chain by construction.
 **Validation**:
 - ERC violation clears
 - Netlist unchanged (PWR_FLAG doesn't appear in netlist)
-- No new pin conflicts introduced
+- No new pin conflicts introduced -- specifically, confirm the target
+  net had **zero** existing drivers before adding a PWR_FLAG. Empirically
+  observed failure mode (Step-04 pathfinding): placing a PWR_FLAG on an
+  *already-driven* net (e.g. a regulator's `VO`/output pin, which is
+  correctly `power_out`) doesn't fix anything -- it creates a new ERC
+  `pin_to_pin` conflict (two `Power output`-type pins tied together).
+  See CHECKS.md #18 for the detector this implies.
 
 **Automation status**: Tier 2/3 (detector exists; classifier needs
 power topology understanding; fixer marketplace needs voting logic;
@@ -191,6 +216,31 @@ requires library edit + schematic rewiring for EP; NC is Tier 2)
 
 ## Library operations
 
+### Known limitation: `sym-lib-table` indirection not followed
+
+**The problem**: KiCad 10 introduced nested/indirect library tables --
+a `(lib (name "KiCad") (type "Table") (uri ".../template/sym-lib-table") ...)`
+entry in a user's own `sym-lib-table` that points at *another*
+sym-lib-table file (KiCad's bundled defaults) whose entries merge in.
+Standard libraries like `Device`, `Diode`, `Regulator_Linear`, and
+`power` typically live in that bundled indirect table, not directly in
+the user's own -- so any project using them shows as "library not
+resolvable from sym-lib-table" in `check_local_symbol_overrides.py`,
+even though the symbols work perfectly in KiCad itself.
+
+**Root cause**: `symbol_lineage_service._parse_sym_lib_table()` only
+parses direct `(type "KiCad")` entries -- it doesn't recurse into
+`(type "Table")` indirection, and the indirect table's URIs use
+`${KICAD10_SYMBOL_DIR}`-style variable substitution that nothing in the
+parser expands either. Two fixes needed, in order: (1) follow `(type
+"Table")` entries and merge their contents; (2) expand KiCad's
+`${...}` path variables when resolving a `uri`.
+
+**Automation status**: Tier 1 once fixed (deterministic parser fix, no
+judgment required) -- see `docs/Handoff-step04.md` next-wave TODOs.
+
+---
+
 ### Doctrine: Change Symbol with all checkboxes unchecked
 
 **The rule**: Leave every update/reset-fields checkbox unchecked when
@@ -321,6 +371,243 @@ duplicates still break annotation and netlist export.
    - Automation exists: `poc/renumber_power_refs.py`
 
 **Automation status**: Tier 1 (complete detector→fixer→validator in POC)
+
+---
+
+## Metadata and worksheet conventions
+
+Source of truth for these rules: `kproj`'s `ProjectInfo`/`MetadataAnalyzer`
+(`Comment9` taxonomy, `Comment1`=author, `Comment2`/`Comment3`=
+tagline/overview). kDoctor **intentionally diverges** from kproj's own
+leniency (kproj: "never blocks, show what's provided"): these fields are
+not just report metadata -- they are consumed downstream by the
+`.kicad_wks` worksheet templates (rendered into the drawing border) and
+by the SPCoast library's `DOC_Label-Board`-class footprints (rendered
+onto the physical PCB silkscreen). An incomplete or wrong value isn't a
+report blemish, it's wrong text etched onto fabricated hardware --
+higher stakes than kproj's publish-report use case justify kDoctor's
+stricter, requiredness-gated enforcement.
+
+### Doctrine: Only known companies get worksheet/paper conventions checked
+
+**The rule**: Conventions can only be checked for companies kDoctor
+knows: `MRCS` and `SPCoast`. Any other `Company` value (including
+empty) short-circuits every other metadata rule -- there's no template
+to check against.
+
+**Design-time habit**: Set `Company` to `MRCS` or `SPCoast` immediately
+when starting a new project; don't leave it as a KiCad default/empty.
+
+**Detection**: `Company` not in `{mrcs, spcoast}` (case-insensitive).
+Detector exists: `poc/check_metadata_conventions.py` (`company_unknown`).
+
+**Fix options**:
+1. **Add Company=MRCS** or **Add Company=SPCoast** (present both as
+   suggested-fixer choices; kDoctor cannot infer which company a project
+   belongs to)
+   - Confidence: requires the user to pick -- this is exactly a
+     fixer-marketplace "present choices" case, not a mechanical default
+   - Each choice also sets the paper size to `USLetter` and the
+     `page_layout_descr_file` to that company's `.kicad_wks`:
+     `MRCS` → `~/Dropbox/KiCad/SPCoast_KiCad_Library/templates/MRCS/MRCS.kicad_wks`;
+     `SPCoast` → `~/Dropbox/KiCad/SPCoast.kicad_wks`
+
+**Automation status**: Tier 2 (detector exists; fix requires a
+two-choice human decision, no voting/arbiter mechanism built or planned
+for the pathfinder sequence -- present the choice directly).
+
+---
+
+### Doctrine: Comment9 status gates the release-completeness rules
+
+**The rule**: `Comment9` (status) must be one of `experimental, active,
+retired, broken, private, replaced-by:<X>`. Only `active`, `retired`,
+and `replaced-by:<X>` additionally require: `Date` in `YYYY.MM` form,
+non-empty `Comment1` (author), and semantic revisions (schematic `x.y`
+or `x.y.z`; PCB revision = schematic revision + an uppercase-letter
+suffix, e.g. `3.0` → `3.0B`). `Comment1`=author, `Comment2`=tagline,
+`Comment2`⊕`Comment3`=overview (per kproj's canonical model -- do not
+reassign these roles without re-checking kproj's source, since an
+earlier restatement of this doctrine got the Comment1 role wrong).
+
+**Detection**: `poc/check_metadata_conventions.py`
+(`comment9_taxonomy`, `issue_date_format`, `sch_revision_format`,
+`pcb_revision_relation`, `comment1_required`, `comment2_required`).
+
+**Fix options**:
+1. **Set Comment9 directly** when the correct status is known (e.g.
+   `experimental` for an in-progress project) -- mechanical, safe.
+2. **Fill in author/date/revision** once status implies released --
+   requires the user to supply real values; no safe default exists.
+
+**Automation status**: Tier 1 for setting a known-correct `Comment9`
+value directly; Tier 3 for the release-completeness fields (author/
+date/revision), which need real human-supplied content, not a fixer.
+
+---
+
+### Design-only: PCB footprints referencing KiCad text variables
+
+Future PCB-checker discovery target (not yet built): audit footprints
+that reference KiCad text variables (e.g. `${COMPANY}`, `${COMMENT1}`)
+-- not limited to any one specific footprint name -- and verify those
+variables resolve to good values. This generalizes the metadata checks
+above to the PCB silkscreen-rendering side; deferred alongside the
+broader schematic↔PCB parity work.
+
+---
+
+## Design blocks
+
+Design blocks are the reusable unit for proven subcircuits: a named,
+library-backed group of symbols/wiring a designer saves once (Save As
+Design Block) and places into any project. Full rationale, the
+scoping decisions behind this section, and the check-family
+implementation live in `docs/plans/step03-design-block-checks.md` (the
+exit document for kDoctor Step-03) -- this section states the doctrine
+itself, not the reasoning behind its scope.
+
+---
+
+### Doctrine: A block reference must resolve to a real library
+
+**The rule**: A schematic `group`'s `lib_id` (e.g. `SPCoast:Power
+Supply`) must resolve to a block registered in a `design_block_lib_table`
+that actually exists on disk.
+
+**Design-time habit**: Don't rename or move a `.kicad_blocks` library
+directory, or edit `design-block-lib-table`, without checking what
+projects reference it first.
+
+**Detection**:
+- A group carries a `lib_id` that doesn't match any registered
+  library name, or the matching library's `<Block>.kicad_block/`
+  directory doesn't exist on disk.
+- Detector exists: `poc/services/design_block_service.py`
+  (`check_broken_references`)
+
+**Reproduction (failure injection)**: rename or delete the block's
+`.kicad_block/` directory; or remove/rename the library's entry in
+`design-block-lib-table`; or hand-edit the group's `lib_id` string in
+the `.kicad_sch` to a nonexistent name.
+
+**Classification** (problem shape):
+- This is the design-block analog of the founding session's
+  `lib_symbol_issues` finding: the placed content still works today
+  (it was copied into the document at placement, not live-linked), so
+  nothing breaks *now*. But the instance is a silently orphaned copy
+  -- it can no longer be diffed against or updated from its source,
+  and drift accumulates unnoticed.
+- Root cause is almost always a moved/renamed/deleted block folder or
+  a `design-block-lib-table` edit, not a schematic-side mistake.
+
+**Fix options**:
+1. **Re-register the missing library** (if the library moved, not
+   deleted)
+   - Confidence: HIGH if the library directory still exists somewhere
+2. **Re-point the group's `lib_id`** to the block's new name/location
+   - Confidence: MEDIUM -- requires confirming it's still the same
+     subcircuit
+3. **Knowingly accept the orphaned copy** (the block was intentionally
+   retired)
+   - Confidence: requires explicit user confirmation; this is a
+     judgment call, not a mechanical fix
+
+**Validation**:
+- `lib_id` resolves to a registered, existing library/block again
+- ERC/DRC unchanged (this fix never touches placed content)
+
+**Automation status**: Tier 1 (detector exists, deterministic); fixer
+is Tier 2/3 (requires a human decision among the three options above).
+
+---
+
+### Doctrine: A referenced block must carry usable metadata
+
+**The rule**: Every design block a project actually places must have a
+non-empty, non-placeholder `description` in its `<Name>.json`, a
+present sibling `.kicad_sch`, and a well-formed name. Never audit
+blocks a project *doesn't* reference -- a robust library will contain
+many blocks irrelevant to any one project, and reporting on all of
+them is not actionable (the "287 unused library symbols" problem).
+
+**Design-time habit**: Fill in the description when saving a block
+("Save As Design Block"), the same way you'd write a commit message --
+it's the only record a teammate has of what the block does and why.
+
+**Detection**:
+- For every group with a resolvable `lib_id`: empty/placeholder
+  `description`, missing `<Name>.kicad_sch`, or a malformed block name.
+- Detector exists: `poc/services/design_block_service.py`
+  (`check_referenced_block_hygiene`)
+
+**Reproduction (failure injection)**: blank out (or set to a
+placeholder like `"TODO"`) a referenced block's `<Name>.json`
+`description`; or delete its sibling `.kicad_sch` file.
+
+**Classification**:
+- An incomplete block library entry looks reusable but silently fails
+  downstream -- discovered broken only when someone actually tries to
+  place or update it.
+
+**Fix options**:
+1. **Add a specific description** (recommended)
+   - Confidence: requires the user to articulate intent
+2. **Restore the missing sibling schematic** from backup/version control
+   - Confidence: HIGH if a backup exists
+
+**Validation**:
+- `description` is non-empty and specific
+- Sibling `.kicad_sch` exists and is the correct content
+
+**Automation status**: Tier 1 (detector exists, deterministic); fixer
+is manual (user edits `.json`/restores the file directly).
+
+---
+
+### Doctrine: A placed block instance must stay in sync with its source
+
+**The rule**: A placed group's content (symbol set, values, footprints,
+internal wiring) should match its canonical block's `.kicad_sch` unless
+a divergence was deliberate and is tracked.
+
+**Design-time habit**: If you need to hand-edit something inside a
+placed block group, either push that change back into the shared block
+(so every instance benefits) or consciously accept the instance is now
+a one-off variant -- don't let it drift silently.
+
+**Detection**:
+- Resolve a group's member UUIDs to their symbol content, and diff
+  that multiset against the canonical block's own `.kicad_sch` content.
+- Detector exists: `poc/services/design_block_service.py`
+  (`check_instance_drift`, `compare_instance_to_block`) -- the
+  group-granularity analog of `symbol_lineage_service.py`'s
+  single-symbol drift detection.
+
+**Reproduction (failure injection)**: hand-edit a value, footprint, or
+`lib_id` on a symbol inside a placed group without re-syncing; or add
+/remove a symbol from inside the group boundary.
+
+**Classification**:
+- Catches silent local edits never pushed back to (or pulled from) the
+  shared block -- a "looks fine, quietly wrong" defect, exactly the
+  class of problem kdoctor exists to catch.
+- The diff itself is deterministic; deciding *which side is correct*
+  (the instance's edit, or the shared block) is a judgment call.
+
+**Fix options**:
+1. **Re-sync the instance from the block** (discard the local edit)
+   - Confidence: HIGH if the local edit was accidental
+2. **Promote the local edit back into the shared block**
+   - Confidence: MEDIUM -- affects every other project using this block
+
+**Validation**:
+- Re-diffing the instance against the block shows no drift
+- ERC/DRC unchanged; reference/footprint parity restored
+
+**Automation status**: Tier 1/2 (detector exists, deterministic diff);
+fixer is Tier 2 guided workflow (re-sync or promote), same GUI-driven
+shape as `restore_link`/`update_from_parent` in symbol lineage.
 
 ---
 

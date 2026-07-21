@@ -109,9 +109,28 @@ def _requires_conditional_fields(value: str) -> bool:
     return value in CONDITIONAL_REQUIRED_STATES or bool(COMMENT9_REPLACED_BY_RE.match(value))
 
 
+def _resolve_project_base_name(project_dir: Path) -> str:
+    """Resolve the canonical project base name from its `.kicad_pro` file.
+
+    Per jBOM ADR 0011 (project-centric design): the basename of the
+    `.kicad_pro` file is the canonical project name, not the containing
+    directory name. These commonly diverge -- e.g. a `-broken` companion
+    copy whose directory was renamed but whose KiCad files were not.
+    """
+    pro_files = sorted(project_dir.glob("*.kicad_pro"))
+    if len(pro_files) == 1:
+        return pro_files[0].stem
+    if len(pro_files) > 1:
+        matching = [f for f in pro_files if f.stem == project_dir.name]
+        if len(matching) == 1:
+            return matching[0].stem
+        return sorted(pro_files, key=lambda f: f.stem)[0].stem
+    return project_dir.name  # no .kicad_pro found; fall back to directory name
+
+
 def run(project_dir: Path) -> list[Finding]:
     findings: list[Finding] = []
-    base = project_dir.name
+    base = _resolve_project_base_name(project_dir)
     sch_path = project_dir / f"{base}.kicad_sch"
     pcb_path = project_dir / f"{base}.kicad_pcb"
     pro_path = project_dir / f"{base}.kicad_pro"
