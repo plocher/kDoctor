@@ -72,7 +72,7 @@ Small synthetic sexpr fixtures (not the real Dropbox files), using `unittest` (s
 * `docs/Handoff-step04.md`: the terse entry document for Step-04, pointing here for rationale.
 
 #### Reports capture
-Ran the new checker (read-only) against both `cpNode-IOX` and `cpNode-IOX-broken` (see §5.4 for results). No `.kicad_*` files were touched in either project; no git commits/tags were made anywhere.
+Ran the new checker (read-only) against both `cpNode-IOX` and `cpNode-IOX-broken` first, before any fixer/GUI work (see §5.4 for results). This bullet originally read "no `.kicad_*` files touched, no commits/tags made anywhere" -- true only for that initial read-only pass. The step did not stop there: it went on to apply fixers and GUI-driven fixes to reach a fully clean state, then commit and tag all three repos (explicitly requested) -- see §5.4's sequencing-correction note for the full account.
 
 ## 3.2. Interfaces
 * **Exported -- CLI**: `poc/check_design_blocks.py` -- flags, output format, and the finding codes listed above.
@@ -103,9 +103,9 @@ jBOM-style Functional Services pattern (one class per capability, thin CLI adapt
 * **Cross-project / cross-instance consistency and sibling-companion parity** -- pruned from this check family's scope. `cpNode-IOX`/`cpNode-IOX-broken` are siblings only as kdoctor's own before/after testbed; real single KiCad projects don't have a sibling to compare against. Real cross-design consistency is what KiCad Variants are for, which is explicitly off-roadmap.
 * **General "ungrouped subcircuit matches a catalogued block" discovery** -- Tier 3 (agent-wall) subgraph-isomorphism problem; belongs in `CHECKS.md`'s design-only/discovery-targets section, not built now.
 * **Schematic↔PCB design-block parity** -- on the roadmap, but deferred: sequenced for after the schematic side is "complete," not part of this pass.
-* **Actually placing the `SPCoast:Power Supply` block instance into `cpNode-IOX`** -- GUI-only, human-driven action per the clarified division of labor.
 * **I2C / Expander / Connector block extraction** -- deferred until this first design-block check slice is validated.
-* **Any git commits or checkpoint tags** in kDoctor, `cpNode-IOX`, or `cpNode-IOX-broken`.
+
+~~Actually placing the `SPCoast:Power Supply` block instance into `cpNode-IOX`~~ and ~~any git commits or checkpoint tags~~ were originally listed here as out of scope (correct for the plan's initial slice), but the step didn't stop at that slice -- both happened before exit, once explicitly requested. See §5.4's sequencing-correction note. Scope boundaries described elsewhere in this section (unused blocks, UUID integrity, cross-project consistency, sch↔PCB parity, general block-candidate discovery) still hold.
 
 ## 5.3. Dependencies
 * The human's Save-As-Block conversion of the power supply subcircuit (already done before this step started) -- this step's checks are validated against that artifact; a material shape change would require re-validation.
