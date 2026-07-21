@@ -173,14 +173,94 @@ def _extract_properties(block: str) -> dict[str, str]:
     return props
 
 
-def _parse_sym_lib_table(path: Path) -> dict[str, Path]:
+def _expand_kicad_variables(uri: str) -> str:
+    """Expand KiCad environment variables in a URI string.
+    
+    Handles ${VAR_NAME} syntax. Known KiCad 10 variables:
+    - KICAD10_SYMBOL_DIR: default symbol library location
+    - KICAD10_FOOTPRINT_DIR: default footprint library location
+    - KICAD10_3DMODEL_DIR: default 3D model location
+    - KICAD10_TEMPLATE_DIR: default template location
+    """
+    import os
+    
+    # Map of KiCad variables to their typical macOS defaults
+    kicad_defaults = {
+        "KICAD10_SYMBOL_DIR": "/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols",
+        "KICAD10_FOOTPRINT_DIR": "/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints",
+        "KICAD10_3DMODEL_DIR": "/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels",
+        "KICAD10_TEMPLATE_DIR": "/Applications/KiCad/KiCad.app/Contents/SharedSupport/template",
+    }
+    
+    result = uri
+    for var_name, default_value in kicad_defaults.items():
+        var_pattern = f"${{{var_name}}}"
+        if var_pattern in result:
+            # Try environment variable first, fall back to default
+            resolved = os.environ.get(var_name, default_value)
+            result = result.replace(var_pattern, resolved)
+    
+    return result
+
+
+def _parse_sym_lib_table(path: Path, _visited: set[Path] | None = None) -> dict[str, Path]:
+    """Parse a KiCad sym-lib-table file, recursively following nested Table entries.
+    
+    Args:
+        path: Path to the sym-lib-table file to parse
+        _visited: Internal parameter to prevent infinite recursion on circular references
+    
+    Returns:
+        Dictionary mapping library names to resolved file paths
+    """
+    if _visited is None:
+        _visited = set()
+    
+    # Prevent infinite recursion on circular table references
+    resolved_path = path.resolve()
+    if resolved_path in _visited:
+        return {}
+    _visited.add(resolved_path)
+    
+    if not path.exists():
+        return {}
+    
     text = path.read_text(encoding="utf-8")
     out: dict[str, Path] = {}
+    
+    # Pattern matches: (lib (name "...") (type "...") (uri "...") ...)
+    # Captures: name, type, uri
     for match in re.finditer(
-        r'\(lib \(name "([^"]+)"\) \(type "[^"]+"\) \(uri "([^"]+)"\)',
+        r'\(lib \(name "([^"]+)"\) \(type "([^"]+)"\) \(uri "([^"]+)"\)',
         text,
     ):
-        out[match.group(1)] = Path(match.group(2))
+        lib_name = match.group(1)
+        lib_type = match.group(2)
+        lib_uri = match.group(3)
+        
+        if lib_type == "Table":
+            # Nested sym-lib-table reference — recursively parse it
+            expanded_uri = _expand_kicad_variables(lib_uri)
+            nested_table_path = Path(expanded_uri)
+            
+            # Make relative paths relative to the current table's directory
+            if not nested_table_path.is_absolute():
+                nested_table_path = (path.parent / nested_table_path).resolve()
+            
+            # Recursively merge nested table entries
+            nested_libs = _parse_sym_lib_table(nested_table_path, _visited)
+            out.update(nested_libs)
+        else:
+            # Regular library entry (KiCad, EAGLE, etc.)
+            expanded_uri = _expand_kicad_variables(lib_uri)
+            lib_path = Path(expanded_uri)
+            
+            # Make relative paths relative to the current table's directory
+            if not lib_path.is_absolute():
+                lib_path = (path.parent / lib_path).resolve()
+            
+            out[lib_name] = lib_path
+    
     return out
 
 
