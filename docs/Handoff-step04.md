@@ -20,7 +20,7 @@ See `docs/plans/README.md` "Step lifecycle" for the full rule. Concretely for St
 2. Then Expander and Connector blocks, same process.
 3. Revisit schematic↔PCB design-block parity once the schematic side is considered "complete" (explicitly deferred from Step-03, not forgotten).
 4. Keep pass/fail checks + policy classifier + synchronized checkpoint tags, per the standing `Spike1.md` contract.
-5. Fix `symbol_lineage_service._parse_sym_lib_table()`'s indirection gap (root cause fully diagnosed, see `docs/DOCTRINE.md` "Library operations"): it doesn't follow KiCad 10's nested `(type "Table")` sym-lib-table entries, and doesn't expand `${KICAD10_SYMBOL_DIR}`-style variables in resolved URIs. This is why `Device`/`Diode`/`Regulator_Linear`/`power` show as "library not resolvable" false positives on every project that relies on KiCad's default bundled table (i.e. most projects) -- should be resolvable now that the exact gap is known.
+5. ~~Fix `symbol_lineage_service._parse_sym_lib_table()`'s indirection gap~~ **COMPLETE (2026-07-21)**: `_parse_sym_lib_table()` now recursively follows KiCad 10's nested `(type "Table")` entries and expands `${KICAD10_SYMBOL_DIR}`-style variables. Device/Diode/Regulator_Linear/power and all 225 bundled libraries now resolve correctly. See updated `docs/DOCTRINE.md` "Library operations" section.
 
 ## Methodology
 See [`docs/plans/step03-design-block-checks.md`](plans/step03-design-block-checks.md) for the division-of-labor rule, the scoping principle, and the reporter pattern (real-world problem/consequence/root-cause + reproduction recipe per doctrine entry). Every future exit document (`docs/plans/stepNN-topic.md`) should follow the same structure -- see `docs/plans/README.md`.

@@ -216,28 +216,35 @@ requires library edit + schematic rewiring for EP; NC is Tier 2)
 
 ## Library operations
 
-### Known limitation: `sym-lib-table` indirection not followed
+### ~~Known limitation~~: `sym-lib-table` indirection now followed (fixed 2026-07-21)
 
-**The problem**: KiCad 10 introduced nested/indirect library tables --
+**The problem** (historical): KiCad 10 introduced nested/indirect library tables --
 a `(lib (name "KiCad") (type "Table") (uri ".../template/sym-lib-table") ...)`
 entry in a user's own `sym-lib-table` that points at *another*
 sym-lib-table file (KiCad's bundled defaults) whose entries merge in.
 Standard libraries like `Device`, `Diode`, `Regulator_Linear`, and
 `power` typically live in that bundled indirect table, not directly in
-the user's own -- so any project using them shows as "library not
+the user's own -- so any project using them showed as "library not
 resolvable from sym-lib-table" in `check_local_symbol_overrides.py`,
 even though the symbols work perfectly in KiCad itself.
 
-**Root cause**: `symbol_lineage_service._parse_sym_lib_table()` only
-parses direct `(type "KiCad")` entries -- it doesn't recurse into
-`(type "Table")` indirection, and the indirect table's URIs use
+**Root cause** (historical): `symbol_lineage_service._parse_sym_lib_table()` only
+parsed direct `(type "KiCad")` entries -- it didn't recurse into
+`(type "Table")` indirection, and the indirect table's URIs used
 `${KICAD10_SYMBOL_DIR}`-style variable substitution that nothing in the
-parser expands either. Two fixes needed, in order: (1) follow `(type
-"Table")` entries and merge their contents; (2) expand KiCad's
-`${...}` path variables when resolving a `uri`.
+parser expanded.
 
-**Automation status**: Tier 1 once fixed (deterministic parser fix, no
-judgment required) -- see `docs/Handoff-step04.md` next-wave TODOs.
+**Fix applied**: Step-04 TODO#5 implemented both parts: (1)
+`_parse_sym_lib_table()` now recursively follows `(type "Table")`
+entries and merges their contents with circular-reference protection;
+(2) new `_expand_kicad_variables()` helper expands KiCad's `${...}`
+path variables (KICAD10_SYMBOL_DIR, KICAD10_FOOTPRINT_DIR, etc.) when
+resolving URIs. Verified: the global sym-lib-table now resolves all
+225 libraries including Device/Diode/Regulator_Linear/power, with zero
+false-positive "library not resolvable" findings.
+
+**Automation status**: Tier 1 (deterministic parser fix, complete as of
+2026-07-21)
 
 ---
 
