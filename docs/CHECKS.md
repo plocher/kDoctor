@@ -41,6 +41,36 @@ after schematic edits.
 **POC**: `poc/erc_drc_summary.py` (partial — detector+reporter only, needs fixer/validator)
 **Tier**: 2 (deterministic detection + user-guided fix)
 
+### 14. Design-block registration hygiene + broken reference audit
+For every schematic `group` that declares a design-block `lib_id`:
+resolve it against the registered `design_block_lib_table`. If it
+resolves, flag empty/placeholder metadata (`<Name>.json` `description`),
+a missing sibling `.kicad_sch`, or a malformed block name. If it does
+not resolve, flag a broken reference — the design-block analog of the
+founding session's `lib_symbol_issues` finding: the placed content
+still works today (copied in at placement, not live-linked), so nothing
+breaks *now*, but the instance is a silently orphaned copy that can no
+longer be diffed against or updated from its source. Deliberately
+scoped to blocks the project actually references — sweeping a whole
+library for blocks one project doesn't use is not actionable (see
+`docs/plans/step03-design-block-checks.md`).
+
+**POC**: `poc/check_design_blocks.py` + `poc/services/design_block_service.py`
+**Tier**: 1 (deterministic detection)
+
+### 15. Design-block instance drift
+Resolve a placed group's member UUIDs to their symbol content
+(`lib_id`/value/footprint per symbol), and diff that multiset against
+the canonical block's own `.kicad_sch` content. Flags a placed instance
+that was hand-edited since adoption without syncing back to (or
+re-pulling from) the shared block — the group-granularity analog of
+`poc/services/symbol_lineage_service.py`'s single-symbol drift
+detection. See `docs/plans/step03-design-block-checks.md` for the
+reproduction recipe and full rationale.
+
+**POC**: `poc/check_design_blocks.py` + `poc/services/design_block_service.py`
+**Tier**: 1/2 (diff is deterministic; judging which side is "correct" is a fix-time decision)
+
 ## Checks from founding session (manually proven)
 
 ### 3. Netlist snapshot + two-section diff
@@ -121,6 +151,39 @@ geometry → zero wire risk; differing geometry → warn that wires will
 detach (the GND-swap lesson).
 
 **Tier**: 3 (requires geometry comparison + risk assessment)
+
+### 18. PWR_FLAG-on-driven-net conflict detection
+Before (or after) placing a PWR_FLAG, verify the target net didn't
+already have a driver. Real, empirically observed failure mode (Step-04
+pathfinding): a PWR_FLAG placed on a regulator's already-correctly-driven
+`VO`/output pin doesn't fix an undriven-input finding — it creates a new
+ERC `pin_to_pin` conflict (two `Power output`-type pins tied together).
+Detector shape: cross-reference `pin_to_pin` violations where *both*
+sides are power-output-class pins (`power_out`/PWR_FLAG), and/or
+proactively check — before suggesting a PWR_FLAG placement per
+CHECKS.md's power-driver doctrine — that the target net's existing
+driver count is `0`. See `docs/DOCTRINE.md` "Every rail needs exactly
+one driver" (Validation) for the recipe that surfaced this.
+
+**Tier**: 1 candidate (deterministic: net driver-count is already
+computable from the netlist export used elsewhere)
+
+### Design-block checks explicitly pruned or deferred (not discovery targets)
+Evaluated and deliberately not built as part of checks #14-15 — see
+`docs/plans/step03-design-block-checks.md` §5.2 for the full rationale
+per item:
+- Unused registered blocks (full-library sweep against one project) —
+  not actionable, same shape as "287 unused library symbols."
+- Dangling group-member UUID integrity — KiCad-internal bookkeeping the
+  user has no visibility or control over.
+- Cross-project/cross-instance consistency (e.g. the `cpNode-IOX` /
+  `cpNode-IOX-broken` companion pair) — that pairing is kdoctor's own
+  testbed methodology, not a real single-project pattern.
+- Schematic↔PCB design-block parity — on the roadmap, deferred until
+  after the schematic side is "complete."
+- General "does an ungrouped region match a catalogued block"
+  discovery — genuinely Tier 3 (subgraph-isomorphism); a real design-only
+  discovery target if ever pursued, distinct from #14-15's tractable slice.
 
 ## Extensibility foundation
 
