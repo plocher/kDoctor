@@ -355,6 +355,110 @@ removal is safe auto-fix Tier 1; comment prompting is Tier 2)
 
 ## Annotation
 
+### Doctrine: Every component needs a unique reference designator
+
+**The rule**: No two components may share the same reference
+designator. Duplicates break netlist export, BOM generation, and PCB
+synchronization.
+
+**Design-time habit**: Re-annotate (Tools → Annotate Schematic) after
+adding design blocks, copying subcircuits, or importing content.
+KiCad's auto-increment during placement prevents most duplicates, but
+block/paste operations bypass this safety.
+
+**Detection**:
+- ERC violation: `duplicate_reference`
+- Detector exists: `kicad-cli sch erc` (CHECKS.md #4)
+- Corroborator: `kicad-cli sch export netlist` emits "annotation
+  errors" warning to stdout
+
+**Reproduction (failure injection)**: Place a design block containing
+components whose reference designators collide with existing
+components in the schematic; or manually copy/paste a subcircuit
+without re-annotating.
+
+**Classification** (problem shape):
+- Collision type: different symbols sharing same refdes (e.g. J13 =
+  Conn_01x02 + Conn_01x04) vs identical symbols
+- Scope: single collision / multiple collisions
+- Source: design block placement / manual copy-paste / hierarchical
+  sheet flattening
+
+**Fix options**:
+1. **Run Tools → Annotate Schematic** (recommended, safe)
+   - Confidence: HIGH
+   - KiCad resolves all duplicates automatically
+   - Risk: reference designators change (BOM/assembly line numbers
+     shift)
+   - Validation: ERC clears, netlist exports without warnings, BOM
+     shows correct component count
+2. **Manual renumbering** (for preserving specific refdes assignments)
+   - Confidence: MEDIUM (error-prone for large collision sets)
+   - User action: identify which instance should keep the original
+     refdes, manually renumber conflicting instances
+   - Validation: same as option 1
+
+**Validation**:
+- ERC `duplicate_reference` violations cleared
+- Netlist export produces no "annotation errors" warning
+- BOM component count matches schematic symbol count
+- PCB update (if PCB exists) shows no spurious deletions/additions
+
+**Automation status**: Tier 1 (detector exists, deterministic); fixer
+is Tier 2 (requires KiCad GUI's Annotate Schematic tool or equivalent
+API when available — mechanical algorithm exists but not exposed via
+CLI today)
+
+---
+
+### Doctrine: Complete annotation before schematic finalization
+
+**The rule**: Symbols must have concrete reference designators (e.g.
+`R5`, `U3`) before netlist export. Question-mark suffixes (e.g.
+`J_{I2C-IN}?`, `R?`) indicate incomplete annotation.
+
+**Design-time habit**: Run Tools → Annotate Schematic before saving
+the schematic as "complete" or exporting to PCB. Question marks are
+KiCad's placeholder for "user hasn't assigned a number yet."
+
+**Detection**:
+- ERC violation: `unannotated`
+- Pattern: reference designator ending in `?` character
+- Detector exists: `kicad-cli sch erc`
+
+**Reproduction (failure injection)**: Place a symbol and leave its
+reference designator field as the default placeholder (e.g. `J?`,
+`U?`); or manually edit a symbol's reference to append `?`.
+
+**Classification** (problem shape):
+- Unannotated symbols typically result from:
+  - New component placement without annotation
+  - Design block containing placeholder refdes
+  - Manual editing that reverted a concrete refdes to placeholder
+
+**Fix options**:
+1. **Run Tools → Annotate Schematic** (recommended, safe)
+   - Confidence: HIGH
+   - KiCad assigns concrete numbers to all `?`-suffixed symbols
+   - Risk: none (only affects placeholders)
+   - Validation: ERC clears, all refdes have concrete numbers
+2. **Manual assignment** (for specific numbering requirements)
+   - Confidence: MEDIUM
+   - User action: edit symbol properties, replace `?` with specific
+     number
+   - Validation: same as option 1
+
+**Validation**:
+- ERC `unannotated` violations cleared
+- No reference designators contain `?` suffix
+- Netlist exports successfully with all components numbered
+
+**Automation status**: Tier 1 (detector exists, deterministic); fixer
+is Tier 2 (requires KiCad GUI's Annotate Schematic tool or manual
+field edit)
+
+---
+
 ### Doctrine: One numbering style per project
 
 **The rule**: KiCad-native power style is `#PWR0<n>`. `#`-prefixed
@@ -378,6 +482,80 @@ duplicates still break annotation and netlist export.
    - Automation exists: `poc/renumber_power_refs.py`
 
 **Automation status**: Tier 1 (complete detector→fixer→validator in POC)
+
+---
+
+## Net labeling
+
+### Doctrine: Use consistent label scope per net
+
+**The rule**: A net should use either global labels or local labels
+consistently, not both. Mixing local and global labels on the same
+net is legal but creates confusion about scope intent — KiCad warns
+via `same_local_global_label` ERC violations.
+
+**Design-time habit**: When placing design blocks (which use global
+labels at boundaries) near other subcircuits, use global labels
+throughout. Convert local labels to global labels when they connect
+to design block nets.
+
+**Detection**:
+- ERC violation: `same_local_global_label`
+- Pattern: same net name appears as both a global label and a local
+  label
+- Detector exists: `kicad-cli sch erc`
+
+**Reproduction (failure injection)**: Place a design block with global
+labels (e.g. I2C block with global `SCL`/`SDA`), then wire those nets
+to a component using local labels (e.g. MCP23017 with local `SCL`/`SDA`).
+
+**Classification** (problem shape):
+- **Design block + subcircuit boundary**: Global labels from design
+  block meet local labels from hand-placed components (most common,
+  observed in Step-04 pathfinding)
+- **Accidental scope mismatch**: Designer used local label when global
+  was intended, or vice versa
+- **Legacy import artifact**: Eagle/other tool imports may create
+  mixed label types
+
+**Fix options**:
+1. **Convert local labels to global** (recommended when design blocks
+   are involved)
+   - User action: in KiCad, edit each local label, change type to
+     global
+   - Confidence: HIGH — preserves net connectivity, only changes scope
+     declaration
+   - Rationale: design blocks inherently use global labels (flat
+     namespace); extending global scope to connected nets is consistent
+   - Validation: ERC clears, netlist unchanged (same net, just
+     consistent labeling)
+2. **Convert global labels to local** (only if net is truly local-scope)
+   - Confidence: MEDIUM — only valid if the net doesn't cross sheet
+     boundaries or connect to other global-label subcircuits
+   - Risk: if the global label was intentional (e.g. connects to other
+     sheets), this breaks connectivity
+3. **Leave as-is if intentional** (rare)
+   - Confidence: LOW — rarely the right answer; the ERC warning exists
+     for a reason
+   - Only valid if there's a specific design intent for mixed scope
+
+**Validation**:
+- ERC `same_local_global_label` violations cleared
+- Netlist export: same net name appears in same net, connectivity
+  unchanged
+- Visual inspection: wires still connected
+
+**Automation status**: Tier 2 (detector exists, deterministic);
+fixer requires **label ancestry analysis** to determine which labels
+are from design blocks (must stay global) vs hand-placed (can be
+converted). Safe guided fix: present user with list of local labels
+on the affected net, suggest converting them to global, user confirms.
+
+**Empirical fix (Step-04 pathfinding, 2026-07-22)**:
+- SCL and SDA nets had global labels (from I2C design block) + local
+  labels (from MCP23017 expander wiring)
+- Fix: converted local labels to global
+- Result: ERC warnings cleared, connectivity preserved
 
 ---
 
@@ -615,6 +793,106 @@ a one-off variant -- don't let it drift silently.
 **Automation status**: Tier 1/2 (detector exists, deterministic diff);
 fixer is Tier 2 guided workflow (re-sync or promote), same GUI-driven
 shape as `restore_link`/`update_from_parent` in symbol lineage.
+
+---
+
+### Doctrine: Design block library edits risk wire detachment
+
+**The rule**: Editing a design block library file (changing labels,
+component positions, or internal wiring) and then updating placed
+instances via KiCad's "Update from Library" can cause **wire geometry
+to shift unpredictably**, detaching connections. Until kDoctor has
+spatial-aware net update tooling, design block fixes must remain
+manual with guidance and validation only — no auto-fixers.
+
+**Design-time habit**: Test block library changes in an isolated test
+schematic first. Verify all wires stay connected after "Update from
+Library" before updating production designs. Treat block library edits
+as high-risk geometry operations.
+
+**Empirical failure mode (Step-04 pathfinding, 2026-07-22)**:
+- Edited `I2C-5v.kicad_block/I2C-5v.kicad_sch` to change global label
+  `V_{I2C}` → `+5V`
+- Used KiCad's "Update from Library" on a placed instance in
+  `cpNode-IOX.kicad_sch`
+- **Result**: wires physically moved from their original positions,
+  breaking connectivity at the power connector
+- **Root cause hypothesis**: label text width change (10 chars → 3
+  chars) shifted label bounding box; KiCad's geometry reconciliation
+  algorithm moved wire endpoints during update
+- **Fix required**: manual rewiring in KiCad GUI
+
+**Detection**:
+- Design block drift detector (CHECKS.md #15) can identify when a
+  placed instance differs from its library source
+- **Cannot detect**: whether a proposed block library edit *will* cause
+  wire movement when instances are updated — this requires geometric
+  diffing + KiCad's internal reconciliation algorithm knowledge
+
+**Classification** (problem shape):
+- Design blocks embed **absolute geometry** (wire endpoints, label
+  positions, component placements)
+- Changing block library spatial properties creates a **geometry
+  reconciliation problem** when updating instances
+- KiCad's "Update from Library" algorithm is not exposed via CLI/API;
+  we cannot predict or validate its behavior programmatically
+- Wire detachment risk exists for any edit that changes:
+  - Label text (affects text bounding box width)
+  - Component positions
+  - Wire routing
+  - Junction locations
+
+**Fix options**:
+1. **Manual block library edit + manual instance update** (current safe
+   path)
+   - User action: edit block `.kicad_sch` in KiCad, save, open
+     project schematic, use "Update from Library", manually verify
+     wires, rewire if needed
+   - Confidence: LOW for wire preservation; HIGH for final correctness
+     after manual verification
+   - Risk: wire detachment requires manual rewiring
+2. **Avoid parameterization in design blocks** (design pattern change)
+   - For voltage-parameterized blocks: create concrete variants
+     (e.g. `I2C-3v3`, `I2C-5v`, `I2C-12v`) instead of trying to make
+     one generic block work for all voltages
+   - Confidence: HIGH — avoids the need to edit blocks post-placement
+   - Rationale: design blocks use global labels (flat namespace),
+     not hierarchical ports (parameterizable); they cannot support
+     voltage parameterization cleanly
+3. **Convert to hierarchical sheets** (for complex parameterized
+   subcircuits)
+   - Hierarchical sheets use ports (true boundaries) and can be
+     parameterized via port connections
+   - Confidence: MEDIUM — requires design pattern change, not a
+     simple fix
+
+**Validation**:
+- After any block library edit + instance update:
+  - Visual inspection: all wires connected
+  - ERC: no new unconnected-pin violations
+  - Netlist diff: nets unchanged (connectivity preserved)
+  - F8 schematic-to-PCB update (if PCB exists): no spurious
+    disconnections
+
+**Automation status**: **Tier 3+** — design block auto-fixers are
+**too fragile** until Spike 2 investigation provides:
+1. KiCad API access to "Update from Library" with wire preservation
+   guarantees, or
+2. Spatial-aware net update primitives that can detect/prevent wire
+   detachment, or
+3. Geometric diff tooling that can predict which block edits are safe
+
+Until then: kDoctor detector→reporter→**manual fix with
+guidance**→validator only. No auto-fixers for design block library
+edits or instance updates.
+
+**Spike 2 investigation scope**:
+- Can `kicad-cli` or Python scripting API expose geometry-preserving
+  block update operations?
+- Can we fork KiCad to expose wire-connectivity validation hooks?
+- What does KiCad's "Update from Library" source code actually do?
+- Can we build spatial diff tooling to flag dangerous block edits
+  before attempting updates?
 
 ---
 
