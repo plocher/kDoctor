@@ -896,6 +896,77 @@ edits or instance updates.
 
 ---
 
+### Doctrine: Duplicate design-block groups can exist silently and get rewritten without notice
+
+**The rule**: A design block placed more than once in a project can
+end up with **duplicate group entries** for the same placed instance
+-- byte-identical `uuid`, `lib_id`, and `members` list declared twice
+in the schematic file. ERC/DRC give no indication anything is wrong.
+The user-visible symptom is functional, not diagnostic: wires won't
+reliably connect to pins inside the affected group, and "enter group"
+to move labels/symbols/wires inside it doesn't work correctly.
+
+**Design-time habit**: After any design-block workflow involving
+repeated placement, deletion/re-placement, or library/symbol updates
+across multiple sessions, treat wire-connection or enter-group
+misbehavior on a design-block instance as a signal to inspect the raw
+`.kicad_sch` for duplicate `(group ...)` entries sharing a
+`uuid`/`lib_id`/`members` -- not just to retry the GUI operation.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-24)**:
+- Found two byte-identical `(group "IOX_Plugin_Footprint" ...)` blocks
+  (same `uuid`, `lib_id`, 8-member list) in a schematic with exactly
+  two real placed instances of that block -- one instance's group was
+  duplicated, the other's was correct and singular.
+- Discovered while unlinking (Ungrouping) a *different*, unrelated
+  design block elsewhere in the same schematic: saving after that
+  unrelated Ungroup caused KiCad to silently collapse the duplicate
+  pair down to one, and change its `uuid` (last two hex digits
+  incremented) -- no dialog, warning, or ERC/DRC message.
+- Reported upstream: [GitLab #25026](https://gitlab.com/kicad/code/kicad/-/work_items/25026).
+
+**Detection**:
+- Parse the schematic's `(group ...)` blocks; flag any two (or more)
+  sharing an identical `uuid` (or identical `lib_id` + `members` set).
+- Not yet built as a poc/* detector.
+
+**Classification**:
+- Taxonomy: error (silent data duplication + unannounced
+  identity/uuid churn, not a style or convention concern).
+- Root cause unconfirmed -- KiCad's own group/design-block
+  bookkeeping, not anything project-side. Likely tied to some sequence
+  of repeated placement/deletion/re-placement or library updates
+  across multiple sessions, but we couldn't isolate a minimal
+  from-scratch repro.
+
+**Fix options**:
+1. **De-duplicate by hand in a text editor** (delete one of the two
+   identical group blocks)
+   - Confidence: HIGH, mechanical once identified, but requires the
+     human to have found the duplicate first (see Detection)
+2. **Let KiCad's own save path silently fix it**
+   - Works empirically (observed twice), but happens with zero
+     notification and a uuid change that other tooling may not expect
+   - Not recommended as a deliberate strategy
+3. **Wait for upstream fix** -- tracked at GitLab #25026
+
+**Validation**:
+- After de-duplication (either method): exactly one `(group ...)`
+  entry per real placed instance; ERC/DRC unchanged; wire connection
+  and enter-group behavior restored for the affected instance.
+
+**Automation status**: **Anti-finding** for automated *unlinking* as a
+general design-block fixer strategy. A narrow, cross-validated
+sexp-based unlink tool (`poc/unlink_design_block.py`) was built and
+matched KiCad's own GUI Ungroup output exactly on a clean case -- but
+discovering this duplicate-bookkeeping bug, on a feature with no
+independent confirmation of its full internal state model, was reason
+enough to retire it as a research artifact rather than productionize
+it. The one untested scenario (repeated instances) is exactly the
+class of case most likely to be unstable.
+
+---
+
 ## Process
 
 ### Doctrine: Read F8 reports and DRC --schematic-parity
