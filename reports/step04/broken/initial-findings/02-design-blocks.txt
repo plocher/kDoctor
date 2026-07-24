@@ -1,0 +1,9 @@
+schematic=cpNode-IOX.kicad_sch
+linked_groups=4
+- IOX_Plugin_Footprint: lib_id=MRCS_IOX_Plugin:IOX_Plugin_Footprint members=8
+- I2C-5v: lib_id=SPCoast:I2C-5v members=42
+- Power Supply: lib_id=SPCoast:Power Supply members=86
+- IOX_Plugin_Footprint: lib_id=MRCS_IOX_Plugin:IOX_Plugin_Footprint members=8
+findings=2
+- [design_block_metadata_missing] block 'MRCS_IOX_Plugin:IOX_Plugin_Footprint' (used by group 'IOX_Plugin_Footprint') has an empty or placeholder description -- a teammate placing it later has no record of what it does or why
+- [design_block_metadata_missing] block 'MRCS_IOX_Plugin:IOX_Plugin_Footprint' (used by group 'IOX_Plugin_Footprint') has an empty or placeholder description -- a teammate placing it later has no record of what it does or why

@@ -1,0 +1,9 @@
+checked_prefixed_symbols=26
+drift_findings=4
+- Display_Character:D1X8K-14BL: local embedded symbol differs from library parent
+  local_pins=[('1', 'input'), ('2', 'input'), ('3', 'input'), ('4', 'input'), ('5', 'input'), ('6', 'input'), ('7', 'input'), ('8', 'input'), ('9', 'input'), ('10', 'input')] parent_pins=[]
+- Jumper:SolderJumper_2_Bridged: local embedded symbol differs from library parent
+  local_pins=[('1', 'passive'), ('2', 'passive')] parent_pins=[('1', 'passive'), ('2', 'passive')]
+- SPCoast-eagle:+5V: symbol block missing in schematic or library
+- SPCoast:Conn_01x02: local embedded symbol differs from library parent
+  local_pins=[('1', 'passive'), ('2', 'passive')] parent_pins=[('1', 'passive'), ('2', 'passive')]

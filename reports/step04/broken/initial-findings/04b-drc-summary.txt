@@ -1,0 +1,6 @@
+  ACTIVE DRC: invalid_outline :: Board has malformed outline (no edges found on Edge.Cuts layer) :: PCB
+unconnected items: 0
+parity issues: 0
+--- counts by (type, status) ---
+  invalid_outline                  error      x1
+total: 1
