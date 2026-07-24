@@ -1,0 +1,8 @@
+  ACTIVE ERC: multiple_net_names :: Both V_{I2C} and +5V are attached to the same items; V_{I2C} will be used in the netlist :: Global Label 'V_{I2C}'; Symbol #P+02 Pin 1 [+5V, Power input, Line]
+  ACTIVE ERC: same_local_global_label :: Local and global labels have same name :: Global Label 'SCL'; Label 'SCL'
+  ACTIVE ERC: same_local_global_label :: Local and global labels have same name :: Global Label 'SDA'; Label 'SDA'
+--- counts by (type, status) ---
+  lib_symbol_mismatch              warning    x22
+  multiple_net_names               warning    x1
+  same_local_global_label          warning    x2
+total: 25
