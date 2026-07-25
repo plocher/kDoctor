@@ -130,6 +130,46 @@ def _extract_pin_kinds(block: str) -> list[tuple[str, str]]:
     return out
 
 
+def _resolve_extends_block(lib_text: str, block: str, _visited: set[str] | None = None) -> str:
+    """Resolve a KiCad `(extends "Base")` reference for pin/graphic purposes.
+
+    A symbol using `extends` carries no pins or graphics of its own -- it
+    only overrides properties (Value, Footprint, Description, etc.) and
+    inherits everything else from the named base symbol, which must live in
+    the same library file. Without following this, pin extraction on the
+    derived symbol silently sees an empty properties-only block and reports
+    zero pins, which reads as "library symbol is broken" rather than what it
+    actually is: an unresolved inheritance reference. Follows chained
+    `extends` (rare in practice) with a cycle guard.
+    """
+    match = re.search(r'\(extends "([^"]+)"\)', block)
+    if not match:
+        return block
+    base_name = match.group(1)
+    if _visited is None:
+        _visited = set()
+    if base_name in _visited:
+        return block  # circular extends chain; bail out with what we have
+    _visited.add(base_name)
+    base_block = _extract_named_symbol_block(lib_text, base_name)
+    if base_block is None:
+        return block  # base symbol not found in this library; nothing to resolve
+    return _resolve_extends_block(lib_text, base_block, _visited)
+
+
+def _has_extends(block: str) -> bool:
+    """Return True if a symbol block declares `(extends "Base")`.
+
+    A schematic's embedded `lib_symbols` copy is always a fully expanded,
+    standalone symbol (schematics do not support `extends`), while the
+    library master for an `extends`-derived symbol is a short properties-only
+    stub. Raw whole-block text comparison between those two forms can never
+    match, even when there is no real drift, so callers must branch to a
+    pins+properties comparison instead when this returns True.
+    """
+    return re.search(r'\(extends "[^"]+"\)', block) is not None
+
+
 def _find_project_lock_files_for_schematic(schematic_path: Path) -> list[Path]:
     """Return probable KiCad project lock files relevant to a schematic path."""
     project_dir = schematic_path.parent
@@ -339,7 +379,33 @@ class SymbolLineageService:
             )
 
         parent_block_fq = _build_parent_block_fq(parent_block, fq_name, symbol_name)
-        if _normalize_ws(local_block) == _normalize_ws(parent_block_fq):
+        lib_text = lib_path.read_text(encoding="utf-8")
+
+        if _has_extends(parent_block):
+            # The library master is an `extends`-derived stub (properties
+            # only, no pins/graphics). The schematic's embedded copy is
+            # always fully expanded, so raw whole-block text can never match
+            # even when there is no real drift. Compare on effective pins +
+            # properties (inherited base merged with the stub's overrides)
+            # instead of falling through to the misleading text diff below.
+            resolved_parent_block = _resolve_extends_block(lib_text, parent_block_fq)
+            local_pins_by_num = dict(_extract_pin_kinds(local_block))
+            parent_pins_by_num = dict(_extract_pin_kinds(resolved_parent_block))
+            local_props = _extract_properties(local_block)
+            parent_props = {
+                **_extract_properties(resolved_parent_block),
+                **_extract_properties(parent_block_fq),
+            }
+            if local_pins_by_num == parent_pins_by_num and local_props == parent_props:
+                return SymbolLineageRecord(
+                    fq_name=fq_name,
+                    lib_name=lib_name,
+                    symbol_name=symbol_name,
+                    state=SymbolLineageState.MATCHES_PARENT,
+                    reason="local symbol matches extends-resolved parent library symbol",
+                    pin_diff="",
+                )
+        elif _normalize_ws(local_block) == _normalize_ws(parent_block_fq):
             return SymbolLineageRecord(
                 fq_name=fq_name,
                 lib_name=lib_name,
@@ -350,7 +416,8 @@ class SymbolLineageService:
             )
 
         local_pins = _extract_pin_kinds(local_block)
-        parent_pins = _extract_pin_kinds(parent_block_fq)
+        parent_pins_block = _resolve_extends_block(lib_text, parent_block_fq)
+        parent_pins = _extract_pin_kinds(parent_pins_block)
         return SymbolLineageRecord(
             fq_name=fq_name,
             lib_name=lib_name,
@@ -363,6 +430,7 @@ class SymbolLineageService:
     def classify_symbols(self, fq_names: list[str]) -> list[SymbolLineageRecord]:
         """Classify multiple symbols and return one lineage record per symbol."""
         return [self.classify_symbol(name) for name in fq_names]
+
     def deep_diff_symbol(self, fq_name: str) -> SymbolDeepDiff:
         """Return a structured deep diff for one local symbol copy vs parent library symbol."""
         lib_name, symbol_name = fq_name.split(":", 1)
@@ -380,8 +448,10 @@ class SymbolLineageService:
             raise ValueError(f"symbol block missing in schematic or library for {fq_name}")
 
         parent_block_fq = _build_parent_block_fq(parent_block, fq_name, symbol_name)
+        lib_text = lib_path.read_text(encoding="utf-8")
+        parent_pins_block = _resolve_extends_block(lib_text, parent_block_fq)
         local_pairs = _extract_pin_kinds(local_block)
-        parent_pairs = _extract_pin_kinds(parent_block_fq)
+        parent_pairs = _extract_pin_kinds(parent_pins_block)
         local_by_num = {number: electrical_type for number, electrical_type in local_pairs}
         parent_by_num = {number: electrical_type for number, electrical_type in parent_pairs}
 
@@ -404,7 +474,10 @@ class SymbolLineageService:
                 missing_parent_pins.append(number)
 
         local_props = _extract_properties(local_block)
-        parent_props = _extract_properties(parent_block_fq)
+        parent_props = {
+            **_extract_properties(parent_pins_block),
+            **_extract_properties(parent_block_fq),
+        }
         changed_properties: list[str] = []
         for prop_name in sorted(set(local_props) | set(parent_props)):
             lval = local_props.get(prop_name)
