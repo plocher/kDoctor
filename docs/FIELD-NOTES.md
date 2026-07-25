@@ -1,7 +1,9 @@
-# Fix doctrine
+# Field Notes
 
-The judgment layer: given a finding, what is the *correct* remedy, and
-what should have been done at design time.
+The kDoctor engineering notebook: what actually happened, what it cost
+us to find out, and what to watch for next time. Given a finding,
+what is the *correct* remedy, and what should have been done at design
+time -- not orthodoxy, just terrain already mapped the hard way.
 
 This document serves as the **north star for automation**. Each
 doctrine entry specifies what Phase 1 should work toward automating.
