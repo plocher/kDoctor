@@ -1069,6 +1069,13 @@ mechanical/field-usage knowledge no detector has access to. Best
 kDoctor can do today: surface the reference design's precedent as
 context when reporting this violation class.
 
+**Follow-up (Step-05 pathfinding, 2026-07-25)**: `pth_inside_courtyard`
+(x2) fired alongside `courtyards_overlap` for the same `Board1`/`J6`
+situation -- same root cause (J6's plated through-hole pins sitting
+inside the Tyco-mount keepout zone), caught by a second DRC rule at
+the pad level rather than the footprint-body level. Excluded the same
+way, with the same rationale; not a separate finding to re-litigate.
+
 ---
 
 ### Doctrine: Silkscreen shouldn't overhang the board edge -- use a non-silk layer for intentional overhang
