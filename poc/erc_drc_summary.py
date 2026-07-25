@@ -38,6 +38,20 @@ def find_kicad_cli(override: str | None) -> str:
     sys.exit("kicad-cli not found; pass --kicad-cli")
 
 
+def _describe_item(item: dict) -> str:
+    """Format one violation/unconnected/parity item with its board position.
+
+    kicad-cli's JSON already carries an (x, y) position per item -- surfacing
+    it (and, where present in the description, the owning RefDes) is what
+    makes a finding locatable on the board instead of just named.
+    """
+    desc = item.get("description", "")
+    pos = item.get("pos")
+    if pos and "x" in pos and "y" in pos:
+        return f"{desc} @ ({pos['x']:.3f}, {pos['y']:.3f})"
+    return desc
+
+
 def summarize_violations(violations: list[dict], label: str) -> Counter:
     counts: Counter = Counter()
     for v in violations:
@@ -47,7 +61,7 @@ def summarize_violations(violations: list[dict], label: str) -> Counter:
             "lib_symbol_issues",
             "lib_symbol_mismatch",
         ):
-            items = "; ".join(i["description"] for i in v.get("items", []))
+            items = "; ".join(_describe_item(i) for i in v.get("items", []))
             print(f"  ACTIVE {label}: {v['type']} :: {v.get('description','')} :: {items}")
         if v.get("excluded") and not (v.get("comment") or "").strip():
             print(f"  HYGIENE: excluded {v['type']} has no comment")
@@ -84,9 +98,12 @@ def main() -> int:
         unconnected = d.get("unconnected_items", [])
         parity = d.get("schematic_parity", [])
         print(f"unconnected items: {len(unconnected)}")
+        for v in unconnected:
+            items = " | ".join(_describe_item(i) for i in v.get("items", []))
+            print(f"  UNCONNECTED: {v.get('description','')} :: {items}")
         print(f"parity issues: {len(parity)}")
         for v in parity:
-            items = " | ".join(i["description"] for i in v.get("items", []))
+            items = " | ".join(_describe_item(i) for i in v.get("items", []))
             print(f"  PARITY: {v['type']} :: {v.get('description','')} :: {items}")
 
     print("--- counts by (type, status) ---")
