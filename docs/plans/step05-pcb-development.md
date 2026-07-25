@@ -106,3 +106,22 @@ KiCad 10.0.1-specific findings (PCB Design Blocks maturity, `kicad-cli` subcomma
 * Tooling inventory documented explicitly: what was reused as-is, what was adapted, what was built new, what was tried and abandoned (with reasons)
 * DOCTRINE.md extended with new PCB-domain entries (taxonomy-labeled); CHECKS.md updated to match
 * All three repos (kDoctor, `cpNode-IOX`, `cpNode-IOX-broken`) committed, clean, and tagged at a matching `step-05-*-checkpoint`
+
+# 6. Execution Evidence (IN PROGRESS -- updated incrementally, not final)
+Tracked live as work happens, per DoD line, so nothing has to be reconstructed from git history at step close. Status: ✅ done, 🔶 partial, ⬜ not started.
+## 6.1. Pre-work
+🔶 Partial. Design blocks unlinked in both repos (✅ -- `cpNode-IOX-broken` commits `df4e332`, `b868e04`; `cpNode-IOX` commit `5beb28c`; 0 groups remain, ERC clean both repos, cross-validated against KiCad's own GUI output). Still open: Step-04 fixture-integrity addendum not yet written to the Step-04 exit doc; `.kicad_wks` unversioned-dependency not yet resolved; the unversioned-external-file-dependency finding is captured in this plan but not yet in `FIELD-NOTES.md` itself.
+## 6.2. New checks built
+🔶 Partial. Design-block-unlink fixer: ✅ built, cross-validated, retired as anti-finding (`poc/unlink_design_block.py`; commits `570bac3`, `662c976`). Footprint-resolvability, Eagle-duplicate-footprint, and PCB-Design-Blocks-advisory detectors: ⬜ not yet built.
+## 6.3. Real PCB content + checkpoint discipline
+✅ Done, ongoing. Three checkpoints so far, each committed with findings in the commit message: `223c7e3` (netlist import -- `invalid_outline` resolved via Board1's own footprint, 0 parity issues, 2 `silk_edge_clearance`), `7c1ebdb` (rough placement -- prior silk findings resolved, board resized 068x80->068x100, 3 new parity issues, new `lib_footprint_mismatch`), `d522a22` (partial routing + resize to 068x100->068x110 -- 22/25 findings traced to one stale-zone-fill root cause, new `courtyards_overlap` tied to Board1's Tyco-mount keepouts, unconnected items 167->74).
+## 6.4. Per-hypothesis verdicts
+✅ Done, ongoing, all documented in `FIELD-NOTES.md`'s new `## PCB` section (commit `12c4cdc`) plus the design-blocks section (commit `662c976`): duplicate design-block group bookkeeping (error, reported upstream as GitLab #25026), design-block-unlink fixer (anti-finding), zone-fill staleness (Tier 2), footprint courtyards as mechanical keepouts (Tier 3, with field-tested fix-option history), silkscreen board-edge overhang (Tier 2). Note: the silk-overhang entry is missing an explicit taxonomy label line, unlike the other three -- small gap to fix when next touching that entry.
+## 6.5. Full detect→report→fix→validate loop
+⬜ Not started. Everything so far is detect+report; no PCB-domain finding has been fixed-and-validated in the `cpNode-IOX` sandbox yet.
+## 6.6. Handoff-step05 open questions answered
+🔶 Partial, answered in conversation/plan narrative but not yet consolidated: layout completeness (checkpoint-until-it-stops-teaching-us-something, not a fixed target) and check-candidate scope (start from DRC, expand from real findings) are settled; parity-checking cadence is still open.
+## 6.7. Tooling inventory
+⬜ Not started as an explicit list. Material exists to write it: reused as-is (`kicad-cli`, `poc/erc_drc_summary.py`), built new (`poc/unlink_design_block.py`), tried-and-abandoned (the unlink fixer as a *productionized* tool, though kept as a research artifact).
+## 6.8. DOCTRINE.md / CHECKS.md updates
+🔶 Partial. `FIELD-NOTES.md` (renamed from `DOCTRINE.md`, commit `ab7c42a`) extended with 4 new PCB/design-block entries. `CHECKS.md` not yet touched this step.
