@@ -605,31 +605,48 @@ for the pathfinder sequence -- present the choice directly).
 
 ---
 
-### Doctrine: Comment9 status gates the release-completeness rules
+### Doctrine: Comment9 status scales the severity of release-completeness rules -- it must never silence them
 
 **The rule**: `Comment9` (status) must be one of `experimental, active,
-retired, broken, private, replaced-by:<X>`. Only `active`, `retired`,
-and `replaced-by:<X>` additionally require: `Date` in `YYYY.MM` form,
-non-empty `Comment1` (author), and semantic revisions (schematic `x.y`
-or `x.y.z`; PCB revision = schematic revision + an uppercase-letter
-suffix, e.g. `3.0` → `3.0B`). `Comment1`=author, `Comment2`=tagline,
-`Comment2`⊕`Comment3`=overview (per kproj's canonical model -- do not
-reassign these roles without re-checking kproj's source, since an
-earlier restatement of this doctrine got the Comment1 role wrong).
+retired, broken, private, replaced-by:<X>`. All statuses additionally
+check: `Date` in `YYYY.MM` form, non-empty `Comment1` (author), and
+semantic revisions (schematic `x.y` or `x.y.z`; PCB revision =
+schematic revision + an uppercase-letter suffix, e.g. `3.0` → `3.0B`).
+`Comment1`=author, `Comment2`=tagline, `Comment2`⊕`Comment3`=overview
+(per kproj's canonical model -- do not reassign these roles without
+re-checking kproj's source, since an earlier restatement of this
+doctrine got the Comment1 role wrong).
+
+**Corrected (Step-05 pathfinding, 2026-07-25)**: earlier versions of
+this doctrine and its detector treated `active`/`retired`/
+`replaced-by:<X>` as *gating* these checks -- anything else
+(`experimental`, `broken`, `private`) skipped them entirely, reporting
+zero findings no matter how incomplete the metadata was. That's the
+opposite of good mentoring: it lets revision/date debt accumulate
+invisibly for the entire pre-release life of a project, then dumps it
+as a wall of blocking errors the moment status flips to `active`. The
+checks now always run; only the *severity* scales with status --
+warning pre-release, error once released. Found in the wild: a real
+project with `Comment9=experimental` had a missing schematic revision
+and a PCB revision that didn't relate to it, both completely silent
+under the old behavior.
 
 **Detection**: `poc/check_metadata_conventions.py`
 (`comment9_taxonomy`, `issue_date_format`, `sch_revision_format`,
-`pcb_revision_relation`, `comment1_required`, `comment2_required`).
+`pcb_revision_relation`, `comment1_required`, `comment2_required`),
+each `Finding` now carrying a `severity` of `error` or `warning`.
 
 **Fix options**:
 1. **Set Comment9 directly** when the correct status is known (e.g.
    `experimental` for an in-progress project) -- mechanical, safe.
-2. **Fill in author/date/revision** once status implies released --
-   requires the user to supply real values; no safe default exists.
+2. **Fill in author/date/revision** incrementally, even pre-release --
+   requires the user to supply real values; no safe default exists,
+   but there's no reason to wait until release day to start.
 
 **Automation status**: Tier 1 for setting a known-correct `Comment9`
-value directly; Tier 3 for the release-completeness fields (author/
-date/revision), which need real human-supplied content, not a fixer.
+value directly; Tier 2 for detection (always-on, severity-scaled);
+Tier 3 for the release-completeness fields themselves (author/date/
+revision), which need real human-supplied content, not a fixer.
 
 ---
 
