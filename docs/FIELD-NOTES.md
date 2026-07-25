@@ -1144,3 +1144,44 @@ metadata).
 **The rule**: Lock-file detection (CHECKS.md #12).
 
 **Automation status**: Tier 1 precondition check
+
+---
+
+### Doctrine: Report schematic locations via the worksheet zone grid, not raw coordinates
+
+**The rule**: Raw `(x, y)` coordinates -- in any unit -- aren't a
+useful way to tell a human where a finding is on a schematic sheet.
+Nobody has a ruler in hand, and mm-vs-mils is an easy, confusing
+mismatch even when the underlying numbers agree. The worksheet's own
+printed zone-reference grid (letters down one edge, numbers along
+another, e.g. "A2") is the mechanism actually meant for this, and the
+one a human will use to navigate a printed or on-screen sheet.
+RefDes-only search doesn't substitute for it either -- it requires
+already knowing the exact RefDes, and gives no sense of neighbors or
+context.
+
+**Reporting habit**: give the worksheet zone reference plus nearby
+RefDes/neighbors when reporting a finding's location, not raw
+coordinates alone.
+
+**Empirical findings (Step-05 pathfinding, 2026-07-25)**:
+- The zone grid is a purely visual/rendering artifact of the
+  `.kicad_wks` template (drawn lines + auto-incrementing text labels)
+  -- KiCad does not track or expose a "which zone is this symbol in"
+  property internally. Computing it requires the actual page
+  dimensions and the configured zone count, not the template's
+  literal spacing value (its `incrx`/`incry` of 50mm is a
+  per-template-authoring convenience, not the real on-page spacing).
+- Reverse-engineered from two known reference points (USLetter
+  landscape, 5 columns): zone width is the actual page dimension
+  divided by the zone count (~55.88mm per column here), not the
+  template's raw increment (50mm) -- the latter gives visibly wrong
+  answers for points more than one column in.
+- Not yet verified against KiCad's own source/documented algorithm --
+  confirmed only by fitting two human-provided data points.
+
+**Automation status**: Design-only, not yet built. A `poc/*.py` helper
+(page dimensions + zone count -> zone-reference lookup) is a plausible
+small addition to the reporting layer, but needs a source-verified or
+documented formula -- not just curve-fitting through two points --
+before it's trustworthy enough to bake into general reporting.
