@@ -31,6 +31,7 @@ class TitleBlock:
 class Finding:
     code: str
     message: str
+    severity: str = "error"  # "error" or "warning" -- see _requires_conditional_fields
 
 
 def _extract_balanced_block(text: str, key: str) -> str | None:
@@ -185,35 +186,57 @@ def run(project_dir: Path) -> list[Finding]:
             )
         )
 
-    if _requires_conditional_fields(comment9):
-        issue_date = (sch_tb.date or pcb_tb.date).strip()
-        sch_rev = sch_tb.revision.strip()
-        pcb_rev = pcb_tb.revision.strip()
-        designer = (sch_tb.comments.get(1) or pcb_tb.comments.get(1) or "").strip()
-        summary = (sch_tb.comments.get(2) or pcb_tb.comments.get(2) or "").strip()
+    # Release-completeness checks always run -- they scale in severity rather
+    # than being silently skipped pre-release. A project that's still
+    # "experimental" gets these as warnings (fixable technical debt, worth
+    # knowing about now); "active"/"retired"/"replaced-by:<X>" gets them as
+    # errors (release-blocking). Silence pre-release would let this debt
+    # accumulate invisibly until release day -- exactly what a mentor tool
+    # should not do.
+    released = _requires_conditional_fields(comment9)
+    severity = "error" if released else "warning"
 
-        if not DATE_RE.match(issue_date):
-            findings.append(
-                Finding("issue_date_format", f"Issue Date must be YYYY.MM; found '{issue_date or '(missing)'}'")
+    issue_date = (sch_tb.date or pcb_tb.date).strip()
+    sch_rev = sch_tb.revision.strip()
+    pcb_rev = pcb_tb.revision.strip()
+    designer = (sch_tb.comments.get(1) or pcb_tb.comments.get(1) or "").strip()
+    summary = (sch_tb.comments.get(2) or pcb_tb.comments.get(2) or "").strip()
+
+    if not DATE_RE.match(issue_date):
+        findings.append(
+            Finding(
+                "issue_date_format",
+                f"Issue Date must be YYYY.MM; found '{issue_date or '(missing)'}'",
+                severity,
             )
+        )
 
-        if not SCH_REV_RE.match(sch_rev):
-            findings.append(
-                Finding("sch_revision_format", f"Schematic revision must be x.y or x.y.z; found '{sch_rev or '(missing)'}'")
+    if not SCH_REV_RE.match(sch_rev):
+        findings.append(
+            Finding(
+                "sch_revision_format",
+                f"Schematic revision must be x.y or x.y.z; found '{sch_rev or '(missing)'}'",
+                severity,
             )
+        )
 
-        if not sch_rev or not pcb_rev or not re.fullmatch(rf"{re.escape(sch_rev)}[A-Z]+", pcb_rev):
-            findings.append(
-                Finding(
-                    "pcb_revision_relation",
-                    f"PCB revision must be schematic revision + ALPHA suffix (e.g. {sch_rev or '3.0'}A); found '{pcb_rev or '(missing)'}'",
-                )
+    if not sch_rev or not pcb_rev or not re.fullmatch(rf"{re.escape(sch_rev)}[A-Z]+", pcb_rev):
+        findings.append(
+            Finding(
+                "pcb_revision_relation",
+                f"PCB revision must be schematic revision + ALPHA suffix (e.g. {sch_rev or '3.0'}A); found '{pcb_rev or '(missing)'}'",
+                severity,
             )
+        )
 
-        if not designer:
-            findings.append(Finding("comment1_required", "Comment1 (Designer Name) must be non-empty for active projects"))
-        if not summary:
-            findings.append(Finding("comment2_required", "Comment2 (short description) must be non-empty for active projects"))
+    if not designer:
+        findings.append(
+            Finding("comment1_required", "Comment1 (Designer Name) must be non-empty before release", severity)
+        )
+    if not summary:
+        findings.append(
+            Finding("comment2_required", "Comment2 (short description) must be non-empty before release", severity)
+        )
 
     return findings
 
@@ -224,9 +247,11 @@ def main() -> int:
     args = parser.parse_args()
 
     findings = run(Path(args.project_dir))
-    print(f"findings={len(findings)}")
+    errors = sum(1 for f in findings if f.severity == "error")
+    warnings = sum(1 for f in findings if f.severity == "warning")
+    print(f"findings={len(findings)} (errors={errors}, warnings={warnings})")
     for finding in findings:
-        print(f"- [{finding.code}] {finding.message}")
+        print(f"- [{finding.severity}] [{finding.code}] {finding.message}")
     return 0
 
 
