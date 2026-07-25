@@ -110,6 +110,27 @@ def _requires_conditional_fields(value: str) -> bool:
     return value in CONDITIONAL_REQUIRED_STATES or bool(COMMENT9_REPLACED_BY_RE.match(value))
 
 
+def _check_field_agreement(
+    findings: list[Finding], code: str, label: str, sch_value: str, pcb_value: str
+) -> None:
+    """Flag when schematic and pcb both carry a value for a field but disagree.
+
+    The common `sch_value or pcb_value` fallback pattern silently prefers
+    whichever side is non-empty and never compares the two, so a genuine
+    disagreement (e.g. a typo entered on only one side, such as Comment9
+    'experimental' vs 'experimantal') produces zero signal as long as at
+    least one side has any value. This performs the comparison the fallback
+    skips, independent of which value ultimately gets used downstream.
+    """
+    if sch_value and pcb_value and sch_value.strip().lower() != pcb_value.strip().lower():
+        findings.append(
+            Finding(
+                code,
+                f"{label} disagrees between schematic ('{sch_value}') and pcb ('{pcb_value}')",
+            )
+        )
+
+
 def _resolve_project_base_name(project_dir: Path) -> str:
     """Resolve the canonical project base name from its `.kicad_pro` file.
 
@@ -144,6 +165,7 @@ def run(project_dir: Path) -> list[Finding]:
     pcb_paper = _parse_paper(pcb_text)
     sch_wks, pcb_wks = _parse_project_file(pro_path) if pro_path.exists() else ("", "")
 
+    _check_field_agreement(findings, "company_mismatch", "Company", sch_tb.company, pcb_tb.company)
     company = (sch_tb.company or pcb_tb.company).strip()
     company_key = company.lower()
 
@@ -177,6 +199,13 @@ def run(project_dir: Path) -> list[Finding]:
             Finding("paper_size_pcb", f"pcb paper is '{pcb_paper or '(missing)'}', expected '{EXPECTED_PAPER}'")
         )
 
+    _check_field_agreement(
+        findings,
+        "comment9_mismatch",
+        "Comment9",
+        sch_tb.comments.get(9, ""),
+        pcb_tb.comments.get(9, ""),
+    )
     comment9 = (sch_tb.comments.get(9) or pcb_tb.comments.get(9) or "").strip().lower()
     if not _validate_comment9(comment9):
         findings.append(
@@ -196,10 +225,25 @@ def run(project_dir: Path) -> list[Finding]:
     released = _requires_conditional_fields(comment9)
     severity = "error" if released else "warning"
 
+    _check_field_agreement(findings, "issue_date_mismatch", "Issue Date", sch_tb.date, pcb_tb.date)
     issue_date = (sch_tb.date or pcb_tb.date).strip()
     sch_rev = sch_tb.revision.strip()
     pcb_rev = pcb_tb.revision.strip()
+    _check_field_agreement(
+        findings,
+        "designer_mismatch",
+        "Comment1 (Designer)",
+        sch_tb.comments.get(1, ""),
+        pcb_tb.comments.get(1, ""),
+    )
     designer = (sch_tb.comments.get(1) or pcb_tb.comments.get(1) or "").strip()
+    _check_field_agreement(
+        findings,
+        "summary_mismatch",
+        "Comment2 (Summary)",
+        sch_tb.comments.get(2, ""),
+        pcb_tb.comments.get(2, ""),
+    )
     summary = (sch_tb.comments.get(2) or pcb_tb.comments.get(2) or "").strip()
 
     if not DATE_RE.match(issue_date):
