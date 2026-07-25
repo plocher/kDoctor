@@ -969,6 +969,146 @@ class of case most likely to be unstable.
 
 ---
 
+## PCB
+
+### Doctrine: Zone fills go stale after routing changes
+
+**The rule**: A filled copper zone (e.g. a GND pour) only reflects the
+board state at the moment it was last filled. Adding or moving
+vias/tracks on other nets afterward, without re-filling, leaves the
+zone's copper shape blind to them -- DRC then reports
+`clearance`/`hole_clearance` violations against the zone at 0.0000mm
+actual clearance, even though nothing is really touching once the
+zone is refreshed.
+
+**Design-time habit**: Re-fill all zones (`B` hotkey, or Edit -> Fill
+All Zones) after any routing session that adds/moves copper near a
+filled zone, before running DRC. Treat a large burst of
+`clearance`/`hole_clearance` violations all naming the same zone as a
+first-check-this signal, not 15+ individual problems.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-25)**: 22 of 25
+total DRC findings in one checkpoint (15 `clearance` + 7
+`hole_clearance`) were all non-GND vias/tracks (`/A0`, `/A1`, `/A2`,
+`+5V`) against the same `Ground` zone on `B.Cu`, all at exactly
+0.0000mm actual clearance -- the signature of a stale fill, not 22
+distinct routing mistakes.
+
+**Detection**:
+- Group DRC `clearance`/`hole_clearance` violations by which zone they
+  name; a large cluster against one zone is the pattern.
+- Not yet built as a poc/* detector -- straightforward to add as a
+  grouping pass over `kicad-cli pcb drc` JSON output.
+
+**Classification**:
+- Taxonomy: error (DRC-flagged), but the *fix* is a single mechanical
+  action, not per-violation judgment.
+
+**Fix options**:
+1. **Fill All Zones** (`B` hotkey / Edit menu)
+   - Confidence: HIGH, this is the expected fix
+2. **Investigate individually** if the cluster doesn't fully clear
+   after a refill
+   - Signals a real clearance problem, not staleness
+
+**Validation**: re-run DRC after refill; the clustered violations
+against that zone should be gone (any that remain are real).
+
+**Automation status**: Tier 2 -- detector is straightforward
+(grouping); fixer is a known GUI action (KiCad's zone-fill routine
+isn't exposed via `kicad-cli`/API today, so not scriptable).
+
+---
+
+### Doctrine: Footprint courtyards can encode real mechanical keepouts, not just placement hints
+
+**The rule**: A footprint's courtyard isn't always just "this
+component's own body, don't overlap it" -- it can deliberately encode
+a *mechanical* keepout for hardware that exists outside the PCB
+itself (an enclosure, a mounting frame, a clip). `courtyards_overlap`
+against such a shape is a real mechanical constraint, not a false
+positive to silence reflexively.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-25)**: `Board1`'s
+two large `B.CrtYd` polygons along the top and bottom edges (found two
+checkpoints earlier as a library-vs-instance divergence) mark
+clearance for a Tyco mounting frame's clip-on features along those
+edges -- not leftover data. Once `J6` (a straight-through barrel jack)
+was placed near one, DRC correctly reported `courtyards_overlap`.
+
+**Classification**:
+- Taxonomy: best-practice/design-intent judgment call, not a pure
+  error -- resolving it requires knowing the mechanical context
+  (mounting frame clearance), which DRC has no way to know.
+- The reference design (`cpNode-expander-23017`) carries this exact
+  violation class as one of its only two DRC findings, excluded
+  without comment -- a strong signal this is a recurring, expected
+  pattern for this board family already accepted in practice.
+
+**Fix options**:
+1. **Right-angle barrel jack instead of straight-through** -- moves
+   the connector body away from the mounting-clip zone
+   - Confidence: LOW in practice -- field-tested and *rejected*:
+     vertical clearance in the product enclosure didn't accommodate
+     it. Customers instead notch the plastic Tyco rail to clear the
+     straight-through connector. Still a valid candidate fix to
+     record, not a recommended one.
+2. **DRC exception with rationale in the description** -- matches the
+   existing exclusion-hygiene doctrine (comment required, physical
+   design intent only), generalized from schematic ERC to PCB DRC
+   - Confidence: HIGH -- matches both the reference design's own
+     precedent and the field history above
+
+**Validation**: exclusion (if used) carries a specific, non-empty
+comment describing the mounting-frame clearance rationale; DRC report
+shows it as excluded, not silently absent.
+
+**Automation status**: Tier 3 -- detection is deterministic (DRC
+already flags it), but choosing among fix options requires
+mechanical/field-usage knowledge no detector has access to. Best
+kDoctor can do today: surface the reference design's precedent as
+context when reporting this violation class.
+
+---
+
+### Doctrine: Silkscreen shouldn't overhang the board edge -- use a non-silk layer for intentional overhang
+
+**The rule**: `silk_edge_clearance` (silkscreen clipped by the board
+edge) usually means exactly what it says -- but when the overhang is
+*intentional* (e.g. a connector body drawn wider than the board to
+show real-world overhang for panel-mount clearance), the right fix is
+moving that graphic to a non-silkscreen layer (e.g. `F.Fab`), not
+deleting it or just excluding the warning. Silkscreen ink can't print
+past a physical board edge; a documentation/fab layer can carry the
+same visual information without that constraint.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-25)**: `J6`'s
+silkscreen clips against `Board1`'s edge (unchanged across two
+checkpoints). RJ 6-/8-pin connector footprints commonly draw their
+edge-overhanging body outline on a non-silk layer for exactly this
+reason -- established convention worth matching here.
+
+**Fix options**:
+1. **Move the overhanging graphic to a non-silk layer** (e.g.
+   `F.Fab`), matching RJ-connector convention
+   - Confidence: HIGH -- preserves the design intent (visible
+     overhang, panel-mount clearance) while removing the
+     manufacturing-artifact concern
+   - Requires a footprint library edit
+2. **DRC exception with rationale**
+   - Confidence: MEDIUM -- faster, but discards the
+     visual-communication benefit of option 1
+
+**Validation**: DRC `silk_edge_clearance` clears; visual inspection
+confirms the overhang is still represented (just not on silkscreen).
+
+**Automation status**: Tier 2 -- detection deterministic
+(DRC-flagged); fixer is a guided footprint-library edit (layer
+reassignment on a graphic item), lower risk than design-block library
+edits since no group/geometry-reconciliation concern applies.
+
+---
+
 ## Process
 
 ### Doctrine: Read F8 reports and DRC --schematic-parity
