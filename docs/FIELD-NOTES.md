@@ -1203,6 +1203,65 @@ vs serialization cleanup).
 
 ---
 
+### Doctrine: An embedded worksheet is a frozen snapshot, not a live link -- it can drift silently and invisibly
+
+**The rule**: When `page_layout_descr_file` is a `kicad-embed://<name>`
+URI, KiCad has copied the referenced `.kicad_wks` bytes directly into
+the `.kicad_sch` at embed time. Editing the canonical template file
+afterward does not update the embedded copy, and nothing in ERC/DRC
+checks worksheet content -- so the drift is both silent and invisible
+to every existing quality gate.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-25)**: both
+`cpNode-IOX` and `cpNode-IOX-broken` embed the same stale
+`SPCoast.kicad_wks` snapshot (`generator_version "9.0"`, five `tbtext`
+position values that have since moved in the canonical template, and
+critically a completely *missing* `${COMMENT9}` `tbtext` block). The
+rendered title block on this project cannot show the Comment9 status
+field at all, no matter what `check_metadata_conventions.py` finds
+about its value -- a metadata-correctness finding and a
+worksheet-rendering finding are two different failure modes that look
+identical from inside the schematic's own text fields.
+
+**Reverse-engineered embedding format** (no KiCad documentation found
+describing it): `(data |...|)` is standard base64 (whitespace-wrapped
+for sexp-file readability) of a Zstandard-compressed stream (confirmed
+by the `28 B5 2F FD` Zstd magic number after decoding). The recorded
+`(checksum "...")` field's algorithm was not identified -- it matches
+neither MD5/SHA1/SHA256 of the compressed or decompressed bytes.
+
+**Detection**:
+- Prototype exists: `poc/check_embedded_wks_drift.py` /
+  `poc/services/embedded_wks_service.py`
+- Decodes the embedded blob and diffs it byte-for-byte against the
+  canonical source (inferred from the SPCoast/MRCS company convention,
+  or explicit `--canonical`), rather than trusting the unidentified
+  checksum field.
+- Requires the external `zstd` CLI (no zstandard Python dependency
+  added), matching this project's existing pattern of shelling out to
+  `kicad-cli`.
+
+**Fix options**:
+1. **Re-embed the worksheet from the current canonical file** (KiCad
+   GUI: re-select/re-apply the page layout file so it re-snapshots)
+   - Confidence: HIGH -- this is exactly what embedding is for
+   - Validation: re-run the checker; state should become
+     `matches_canonical`
+2. **Switch back to a live file reference** instead of embedding, if
+   the project doesn't need to travel without the canonical file
+   present
+   - Confidence: MEDIUM -- trades portability for staying live
+
+**Validation**: `poc/check_embedded_wks_drift.py` reports
+`matches_canonical`; visually confirm the rendered title block now
+shows all expected fields (e.g. Comment9/status).
+
+**Automation status**: Tier 2 detector prototype (read-only, one
+embedded file + one canonical path per run). Fixer is a known KiCad
+GUI action (re-embedding), not yet scriptable via `kicad-cli`.
+
+---
+
 ## Process
 
 ### Doctrine: Read F8 reports and DRC --schematic-parity
