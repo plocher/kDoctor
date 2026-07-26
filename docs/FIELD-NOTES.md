@@ -1133,6 +1133,76 @@ edits since no group/geometry-reconciliation concern applies.
 
 ---
 
+### Doctrine: PCB footprint-vs-library drift is a live geometry diff, not the same as schematic symbol lineage
+
+**The rule**: Every footprint placed in a `.kicad_pcb` is a fully
+expanded standalone copy of its footprint-library master. Unlike
+schematic symbols, there is no shared `lib_symbols` cache that
+distinguishes "still linked to library" from "locally overridden".
+PCB-side footprint drift detection must therefore compare the placed
+copy's effective geometry against the current `.pretty` library master,
+not infer provenance.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-25)**:
+- `Board1`'s previously hand-found `lib_footprint_mismatch` became a
+  mechanical finding once `poc/check_footprint_library_drift.py` was
+  prototyped: the placed `SPCoast:Board_068x110` carries
+  `exclude_from_bom`/`exclude_from_pos_files` attrs that are absent
+  from the library master.
+- Naive pad comparison produced a false positive on every rotated
+  footprint: KiCad composes the footprint placement rotation into each
+  pad's own `(at x y angle)` field while leaving pad `x/y` in the
+  footprint-local frame. The detector must subtract the parent
+  footprint rotation from pad angles before comparing to library
+  masters.
+- `dimension`/`gr_text` objects inside a footprint block store
+  board-absolute coordinates, unlike pads and `fp_*` graphics. They
+  must be excluded from local-geometry comparison or every non-origin
+  board-outline footprint looks falsely drifted.
+- A new real library inconsistency surfaced:
+  `SPCoast:SILK_Label-Power_CP` has `(fill none)` on an `fp_circle` in
+  the library master, while the placed copy has `(fill no)`. That is a
+  fill-keyword mismatch, not a placement artifact.
+
+**Detection**:
+- Prototype exists: `poc/check_footprint_library_drift.py`
+- Compares pads, footprint-local drawing primitives, and attrs against
+  native KiCad `.pretty` masters.
+- Does not yet support Eagle `.lbr` footprint libraries; unsupported
+  formats are reported explicitly rather than silently misread as
+  missing.
+
+**Classification**:
+- Attribute-only drift can be benign or intentional (for example,
+  schematic/placement semantics like exclude-from-BOM), but should
+  still be visible.
+- Geometry drift is higher risk and should be described by primitive
+  type/count and, eventually, specific differing shapes.
+- Library syntax normalization mismatches (`fill none` vs `fill no`)
+  are library-quality findings: not necessarily board-breaking, but
+  they create noisy drift reports and should be cleaned at the source.
+
+**Fix options**:
+1. **Update footprint from library** when the placed copy is stale and
+   the library master is correct.
+2. **Update the library master** when the placed copy reflects the
+   desired house standard (for example attrs that should be present on
+   all board-outline/documentation footprints).
+3. **Normalize library syntax** for benign serialization differences
+   such as `fill none` vs `fill no`.
+
+**Validation**:
+- Re-run `poc/check_footprint_library_drift.py`; the specific drift
+  finding should clear.
+- Re-run DRC if any copper, courtyard, or edge-cut geometry changed.
+
+**Automation status**: Tier 2 detector prototype. It is read-only and
+library-format-limited today; fixer decisions require intent
+classification (stale instance vs library master missing desired attrs
+vs serialization cleanup).
+
+---
+
 ## Process
 
 ### Doctrine: Read F8 reports and DRC --schematic-parity
