@@ -650,6 +650,49 @@ revision), which need real human-supplied content, not a fixer.
 
 ---
 
+### Doctrine: Sch/PCB title-block fields should usually agree -- but not all divergence is the same kind of finding
+
+**The rule**: Company, `Comment9` (status), Issue Date, `Comment1`
+(designer), and `Comment2` (summary/tagline) are each read from *both*
+the schematic and PCB title blocks, with the common `sch_value or
+pcb_value` fallback silently preferring whichever side is non-empty and
+never comparing the two -- so a real disagreement (e.g. a typo entered
+on only one side) produced zero signal as long as at least one side had
+any value. Detection now explicitly compares both sides and flags a
+mismatch finding whenever they disagree and both are non-empty.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-25)**: on
+`cpNode-IOX-broken`, this immediately caught `Comment9` disagreeing
+(schematic `experimental` vs. PCB `experimantal` -- a genuine typo) and
+`Comment2` disagreeing (schematic and PCB carry two different
+descriptive sentences).
+
+**Open question (flagged 2026-07-26, needs a future spike)**: all five
+fields currently raise the same finding shape (default `error`
+severity, no release-status scaling). That's likely right for
+Company/`Comment9`/Issue Date -- project-wide facts that have no
+legitimate reason to differ by domain. It's less clearly right for
+`Comment2` (and possibly `Comment1`): kproj's model treats `Comment2`
+as a tagline, and there may be legitimate reasons for a schematic's
+tagline and a PCB's tagline to genuinely differ (e.g. describing
+electrical function vs. a physical board variant/revision note) rather
+than one side simply being stale or mistyped. Needs investigation before
+assuming every `Comment2`/`Comment1` disagreement is a bug rather than
+intentional per-domain content -- possibly a different severity, a
+different check shape entirely (e.g. informational rather than error),
+or per-field opt-out, once real-world usage patterns are understood.
+
+**Detection**: `poc/check_metadata_conventions.py`
+(`_check_field_agreement`, findings: `company_mismatch`,
+`comment9_mismatch`, `issue_date_mismatch`, `designer_mismatch`,
+`summary_mismatch`).
+
+**Automation status**: Tier 2 (detector exists, deterministic); the
+fix side is a human decision (which value is correct, or whether
+divergence is intentional) -- not a mechanical fixer candidate.
+
+---
+
 ### Design-only: PCB footprints referencing KiCad text variables
 
 Future PCB-checker discovery target (not yet built): audit footprints
