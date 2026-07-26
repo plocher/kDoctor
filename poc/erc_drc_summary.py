@@ -6,6 +6,20 @@ Provenance: the ad-hoc summarizer used throughout the founding session
 excluded), prints active non-library findings verbatim, and flags
 exclusion-hygiene problems (uncommented exclusions).
 
+Each item's raw position is annotated with the nearest known RefDes (a
+direct distance computation against symbols/footprints extracted from the
+same project file) -- this is what makes an ownerless item like a via or
+bare track locatable without a RefDes of its own. For `sch` mode only, a
+*provisional* worksheet zone reference (e.g. "B4") is also shown; see
+services.location_service's module docstring for why that one is labeled
+provisional rather than authoritative.
+
+Excluded violations with a non-empty comment are reported separately, in
+a "benign/acknowledged" section, rather than being silently folded into
+the counts table or mixed in with active findings -- an exclusion with a
+rationale is a reviewed, accepted state, not the same thing as an active
+finding or an exclusion-hygiene problem.
+
 Requires kicad-cli (KiCad 9/10). macOS default path is probed; use
 --kicad-cli to override.
 
@@ -22,9 +36,29 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
+from services.location_service import (
+    PositionedRef,
+    extract_pcb_refs,
+    extract_schematic_refs,
+    nearest_ref,
+    provisional_zone_reference,
+)
+
 MACOS_KICAD_CLI = "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
+
+
+@dataclass
+class BenignFinding:
+    """An excluded violation with a non-empty rationale comment."""
+
+    label: str
+    vtype: str
+    description: str
+    items: str
+    comment: str
 
 
 def find_kicad_cli(override: str | None) -> str:
@@ -38,34 +72,58 @@ def find_kicad_cli(override: str | None) -> str:
     sys.exit("kicad-cli not found; pass --kicad-cli")
 
 
-def _describe_item(item: dict) -> str:
+def _describe_item(
+    item: dict, refs: list[PositionedRef] | None = None, show_zone: bool = False
+) -> str:
     """Format one violation/unconnected/parity item with its board position.
 
     kicad-cli's JSON already carries an (x, y) position per item -- surfacing
-    it (and, where present in the description, the owning RefDes) is what
-    makes a finding locatable on the board instead of just named.
+    it, the nearest known RefDes (for items like vias/tracks with no RefDes
+    of their own), and (sch mode only) a provisional zone reference is what
+    makes a finding locatable on the sheet/board instead of just named.
     """
     desc = item.get("description", "")
     pos = item.get("pos")
-    if pos and "x" in pos and "y" in pos:
-        return f"{desc} @ ({pos['x']:.3f}, {pos['y']:.3f})"
-    return desc
+    if not (pos and "x" in pos and "y" in pos):
+        return desc
+    x, y = pos["x"], pos["y"]
+    parts = [f"{desc} @ ({x:.3f}, {y:.3f})"]
+    if refs:
+        nearest = nearest_ref(x, y, refs)
+        if nearest:
+            ref, distance = nearest
+            parts.append(f"near {ref} ({distance:.2f}mm)")
+    if show_zone:
+        parts.append(f"provisional zone {provisional_zone_reference(x, y)}")
+    return " ".join(parts)
 
 
-def summarize_violations(violations: list[dict], label: str) -> Counter:
+def summarize_violations(
+    violations: list[dict],
+    label: str,
+    refs: list[PositionedRef] | None = None,
+    show_zone: bool = False,
+) -> tuple[Counter, list[BenignFinding]]:
     counts: Counter = Counter()
+    benign: list[BenignFinding] = []
     for v in violations:
         status = "EXCLUDED" if v.get("excluded") else (v.get("severity") or "?")
         counts[(v["type"], status)] += 1
+        items = "; ".join(_describe_item(i, refs, show_zone) for i in v.get("items", []))
         if not v.get("excluded") and v["type"] not in (
             "lib_symbol_issues",
             "lib_symbol_mismatch",
         ):
-            items = "; ".join(_describe_item(i) for i in v.get("items", []))
             print(f"  ACTIVE {label}: {v['type']} :: {v.get('description','')} :: {items}")
-        if v.get("excluded") and not (v.get("comment") or "").strip():
-            print(f"  HYGIENE: excluded {v['type']} has no comment")
-    return counts
+        if v.get("excluded"):
+            comment = (v.get("comment") or "").strip()
+            if comment:
+                benign.append(
+                    BenignFinding(label, v["type"], v.get("description", ""), items, comment)
+                )
+            else:
+                print(f"  HYGIENE: excluded {v['type']} has no comment")
+    return counts, benign
 
 
 def main() -> int:
@@ -88,23 +146,45 @@ def main() -> int:
             cmd.insert(-1, "--schematic-parity")
     subprocess.run(cmd, check=True, capture_output=True, text=True)
 
+    # Extract nearby-RefDes candidates from the same file being checked, so
+    # ownerless items (vias, bare tracks) can be reported as "near J6"
+    # instead of just a raw, unfamiliar coordinate pair.
+    file_text = args.file.read_text(encoding="utf-8")
+    if args.mode == "sch":
+        refs = extract_schematic_refs(file_text)
+    else:
+        refs = extract_pcb_refs(file_text)
+    show_zone = args.mode == "sch"
+
     d = json.loads(out.read_text())
     counts: Counter = Counter()
+    all_benign: list[BenignFinding] = []
     if args.mode == "sch":
         for sheet in d.get("sheets", []):
-            counts += summarize_violations(sheet.get("violations", []), "ERC")
+            sheet_counts, sheet_benign = summarize_violations(
+                sheet.get("violations", []), "ERC", refs, show_zone
+            )
+            counts += sheet_counts
+            all_benign.extend(sheet_benign)
     else:
-        counts += summarize_violations(d.get("violations", []), "DRC")
+        drc_counts, drc_benign = summarize_violations(d.get("violations", []), "DRC", refs)
+        counts += drc_counts
+        all_benign.extend(drc_benign)
         unconnected = d.get("unconnected_items", [])
         parity = d.get("schematic_parity", [])
         print(f"unconnected items: {len(unconnected)}")
         for v in unconnected:
-            items = " | ".join(_describe_item(i) for i in v.get("items", []))
+            items = " | ".join(_describe_item(i, refs) for i in v.get("items", []))
             print(f"  UNCONNECTED: {v.get('description','')} :: {items}")
         print(f"parity issues: {len(parity)}")
         for v in parity:
-            items = " | ".join(_describe_item(i) for i in v.get("items", []))
+            items = " | ".join(_describe_item(i, refs) for i in v.get("items", []))
             print(f"  PARITY: {v['type']} :: {v.get('description','')} :: {items}")
+
+    if all_benign:
+        print("--- benign/acknowledged (excluded with rationale) ---")
+        for b in all_benign:
+            print(f"  {b.label}: {b.vtype} :: {b.description} :: {b.items} :: \"{b.comment}\"")
 
     print("--- counts by (type, status) ---")
     for (vtype, status), n in sorted(counts.items()):
