@@ -180,6 +180,19 @@ def _normalized_pad_signatures(block: str, placement_angle: float = 0.0) -> list
 _GRAPHIC_KEYS = ("(fp_line", "(fp_rect", "(fp_circle", "(fp_arc", "(fp_poly")
 
 
+def _normalize_fill_synonyms(text: str) -> str:
+    """Normalize KiCad fill-keyword synonyms that mean the same thing.
+
+    KiCad has written `(fill none)` and `(fill no)` for "no fill" across
+    different versions/import paths -- textually different, functionally
+    identical (KiCad itself treats them as equivalent; DRC's own
+    `lib_footprint_mismatch` does not flag this difference). Comparing the
+    raw text naively produces a false drift finding for this class of
+    difference alone.
+    """
+    return re.sub(r"\(fill\s+none\)", "(fill no)", text)
+
+
 def _normalized_graphic_signatures(block: str) -> list[str]:
     """Signatures for footprint-local-frame drawing primitives.
 
@@ -188,7 +201,8 @@ def _normalized_graphic_signatures(block: str) -> list[str]:
     signatures: list[str] = []
     for key in _GRAPHIC_KEYS:
         for graphic_block in _iter_balanced_blocks(block, key):
-            signatures.append(_normalize_ws(_strip_uuids(graphic_block)))
+            cleaned = _normalize_fill_synonyms(_strip_uuids(graphic_block))
+            signatures.append(_normalize_ws(cleaned))
     return sorted(signatures)
 
 
