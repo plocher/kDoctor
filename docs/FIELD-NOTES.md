@@ -1216,14 +1216,38 @@ not infer provenance.
   missing.
 
 **Classification**:
-- Attribute-only drift can be benign or intentional (for example,
-  schematic/placement semantics like exclude-from-BOM), but should
-  still be visible.
-- Geometry drift is higher risk and should be described by primitive
-  type/count and, eventually, specific differing shapes.
+- `exclude_from_bom`/`exclude_from_pos_files`/`dnp` differences on a
+  footprint that has no real placeable/orderable component (board
+  outlines, silkscreen-only graphics, solder jumpers -- anything that
+  is not something a pick-and-place machine or a purchasing order
+  touches) are **Benign by default**, not drift needing a decision.
+  These attributes being set on such footprints is the *expected*
+  state, not an anomaly.
+- The same attribute differences on a real, populated component are a
+  different matter -- worth surfacing distinctly (see the
+  Fabrication/Supply-chain-notes report shape in the Reporting
+  section), since a real part silently marked DNP/excluded is a much
+  more meaningful signal than a board-outline footprint being excluded
+  from BOM.
+- Geometry drift (pads, graphics) is the higher-risk category and
+  should be described by primitive type/count and, eventually,
+  specific differing shapes.
 - Library syntax normalization mismatches (`fill none` vs `fill no`)
-  are library-quality findings: not necessarily board-breaking, but
-  they create noisy drift reports and should be cleaned at the source.
+  are Informational, not actionable by the user -- see the corrected
+  note below.
+
+**Corrected (Step-05 pathfinding, 2026-07-27)**: an earlier pass
+treated all 4 attribute/graphics differences on this project as
+equal-weight findings needing an Options/Specifics writeup. Re-checked
+against `kicad-cli pcb drc`'s own `lib_footprint_mismatch` rule (real,
+configured, and it *did* fire earlier in this project's history for a
+genuine geometry mismatch -- see the empirical evidence above): it does
+not fire for any of these 4 differences. That's not just a scope
+footnote -- it's actual signal from KiCad's own DRC engine that these
+specific differences aren't considered problems. Reclassified: the 3
+attribute-only differences (board outline, silkscreen label, solder
+jumper) are Benign; the 1 fill-keyword difference is Informational.
+Zero of the 4 are Severe.
 
 **Fix options**:
 1. **Update footprint from library** when the placed copy is stale and
@@ -1410,8 +1434,21 @@ below are the reusable lessons, not a one-off style nitpick.
 
 ### Doctrine: Standard findings-report shape
 
-**The rule**: One report section per issue *type* (not per instance),
-in this shape:
+**The rule**: A report leads with a severity-bucketed summary, not a
+flat list of findings. Every finding gets classified into exactly one
+of:
+- **Severe** -- needs a human decision or fix; genuinely uncertain or
+  risky if left alone.
+- **Benign** -- a real, detectable difference, but the expected/correct
+  state given context (e.g. `exclude_from_bom` set on a non-populated
+  board-outline footprint). Tallied, not narrated.
+- **Informational** -- worth knowing, not actionable by the user (e.g.
+  a likely KiCad-internal serialization quirk).
+- **Excluded** -- an ERC/DRC violation the designer has already
+  formally excluded with a rationale comment.
+
+Only **Severe** (and, briefly, **Informational**) findings earn the
+full per-issue-type writeup:
 - `## <Issue Type Heading>`
 - `**Found**: <N> instances`
 - `### Typical finding` -- one generic, plain-language line showing
@@ -1419,25 +1456,46 @@ in this shape:
   bracket notation and specific values stripped out (those belong in
   Specifics, not here).
 - Prose description -- what's actually happening mechanically, why it
-  can matter, framed as awareness rather than a verdict (see next
-  doctrine).
+  can matter, framed as awareness rather than a verdict (see the next
+  doctrine below).
 - `### Options` -- generalized fix approaches, best-to-worst, always
   including an explicit "accept and exclude" option (see the
   exclusion-option doctrine below).
 - `### Specifics` -- one numbered entry per actual instance found, with
   real values/RefDes/paths, not a generic restatement.
 
+**Benign** findings get tallied in the summary table and, at most, a
+one-line list -- no Options section, since there's no decision to make.
+
+A report also carries a **Fabrication / Supply-chain notes** section,
+separate from the severity table: components that *are* real,
+placeable/orderable parts (not board-outline/silkscreen/copper-only
+footprints) carrying `dnp`, `exclude_from_pos_files`, or
+`exclude_from_bom` are listed there for awareness, since a real part
+being silently un-populated or un-ordered is a materially different
+signal than the same attributes on a non-populated footprint. State
+explicitly when this section is empty -- that's a real, useful
+confirmation, not something to omit.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: an earlier
+draft treated 4 footprint-attribute/graphics differences as equal-
+weight findings, each with a full Options/Specifics writeup. Corrected:
+none of the 4 involved a real placeable component (board outline,
+silkscreen label, solder jumper, and a fill-keyword serialization
+quirk), so all 4 collapsed to Benign/Informational tallies and the
+Fabrication/Supply-chain-notes section for that report was empty.
+
 **Rationale**: this shape works as both a learning guide (the prose +
-options teach the underlying issue once, generally) and a punchlist
-(the specifics are directly actionable), and maps cleanly onto a future
-"fix this for me using that option" affordance -- each option is
-already a discrete, nameable action, and each specific is already a
-concrete target for it.
+options teach the underlying issue once, generally, for the findings
+that actually need it) and a punchlist (the specifics are directly
+actionable) -- without burying the handful of things that actually need
+a decision under a pile of expected, non-actionable differences.
 
 **Automation status**: Design pattern for any reporter that ingests a
 list of findings and presents them to a human; not yet a shared
 template/renderer in `poc/*.py` -- each checker's CLI currently prints
-its own ad hoc format.
+its own ad hoc format, and none of them currently classify findings by
+this severity model (they emit raw MATCHES/DRIFTED-style states).
 
 ---
 
@@ -1566,11 +1624,50 @@ alignment), not kDoctor inferring intent from the PCB file alone.
 
 **Reporting habit**: when a finding straddles kDoctor's and jBOM's
 domains, describe the disagreement and point at the right tool/data
-source for resolving it, rather than resolving it inside kDoctor's own
-report.
+source for resolving it -- in the Fabrication/Supply-chain-notes
+section (see the report-shape doctrine above) for real components,
+omitted entirely for non-placeable footprints where the attributes are
+expected -- rather than resolving it inside kDoctor's own report.
+
+**Corrected (Step-05 pathfinding, 2026-07-27)**: the first version of
+this doctrine entry itself modeled the mistake it was describing --
+several sentences of meta-commentary about whose "territory" a finding
+belongs to and what "our job is/isn't," for a case (non-populated
+footprints) where the right answer is simply not to raise the finding
+as a decision at all. Don't narrate the reasoning for staying in scope;
+just apply it -- see "cut self-referential process narration" below.
 
 **Automation status**: Design boundary, not yet enforced by any
 checker; worth keeping in mind as new PCB-side checks are built.
+
+---
+
+### Doctrine: Cut self-referential process narration from reports
+
+**The rule**: A report should state facts and, where a decision is
+genuinely needed, the options -- not explain kDoctor's own reasoning
+process, philosophy, or scope boundaries inline. Sentences like "this
+check has no way to know which applies" or "our job is to surface the
+disagreement, not decide which side is right" are about the tool, not
+the project, and read as padding even when factually accurate.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: a draft
+report's footprint-drift section included a full paragraph explaining
+that the checker "has no way to know" why a difference exists and that
+"our job is to surface... not decide" -- called out directly as
+"pedantic blathering and pontification that doesn't belong." Once the
+underlying findings were correctly reclassified as Benign (see the
+report-shape doctrine above), the paragraph had nothing left to justify
+and was simply deleted, not trimmed -- the fix for over-explaining a
+non-decision is to stop presenting it as a decision, not to shorten the
+explanation.
+
+**Reporting habit**: if a sentence is about kDoctor's own scope,
+process, or uncertainty rather than the project's actual state, cut it.
+If a finding doesn't need a decision, don't write a paragraph justifying
+why it's hard to decide -- reclassify it instead.
+
+**Automation status**: Editorial discipline, not automatable.
 
 ---
 
