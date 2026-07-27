@@ -1310,18 +1310,35 @@ only the fabrication-attributes one is needed here). This is the
 designed tool for exactly this situation, not a workaround needing
 explanation.
 
-**Fill-keyword synonym -- resolved as a checker fix, not a library or
-project issue**: `(fill none)` vs `(fill no)` is a KiCad-internal
-serialization inconsistency (confirmed: DRC's own
-`lib_footprint_mismatch` treats them as equivalent) that neither the
-user nor kDoctor can meaningfully "fix" per-project -- normalizing it in
-one library file doesn't prevent the same synonym pair from appearing
-elsewhere. `check_footprint_library_drift.py`'s
-`_normalize_fill_synonyms()` now treats `none`/`no` as equivalent
-before comparing, so this class of difference is no longer flagged at
-all. A KiCad bug report describing the inconsistency was drafted for
-upstream filing (this environment has no GitLab access to file it
-directly).
+**Fill-keyword synonym -- root cause verified, not asserted**: an
+earlier version of this entry speculated the `(fill none)` vs
+`(fill no)` difference was "likely from an older KiCad version or an
+Eagle-import path" -- called out directly for not being evidence-based.
+Actually checked, rather than guessed:
+- Imported a real Eagle board (`MRCS-ATSN.brd`) via `kicad-cli pcb
+  import --format eagle` on current KiCad (10.0.1): 18 fills written,
+  all `(fill no)`, zero `(fill none)`. Eagle import is not the source.
+- Checked every `(fill none)` occurrence findable across SPCoast's
+  library and five other Eagle-import-descended project footprint
+  libraries (`Brakeman-BLUE`, `Core-ESP32-Devkit`, `cpOD`,
+  `LEDStripDriver`, `Signal-ColorLight-Dwarf`): **100% of them** carry
+  `(generator_version "8.0")`, with zero exceptions. Zero occurrences
+  exist anywhere in KiCad's own current bundled footprint libraries.
+- Conclusion: `(fill none)` is what KiCad 8.0's footprint save path
+  wrote for "no fill"; later versions write `(fill no)`. It's a
+  version-based serialization change, not an Eagle-import artifact --
+  any footprint untouched since a KiCad 8.0 save carries it, regardless
+  of whether the underlying design started in Eagle or was authored
+  natively in KiCad.
+
+Neither the user nor kDoctor can meaningfully "fix" this per-project --
+normalizing one library file doesn't prevent the same version-era
+artifact from appearing in the next untouched-since-8.0 footprint.
+`check_footprint_library_drift.py`'s `_normalize_fill_synonyms()` now
+treats `none`/`no` as equivalent before comparing, so this class of
+difference is no longer flagged at all. A KiCad bug report with the
+verified root cause above was drafted for upstream filing (this
+environment has no GitLab access to file it directly).
 
 ---
 
