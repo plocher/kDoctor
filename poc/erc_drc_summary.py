@@ -103,9 +103,20 @@ def summarize_violations(
     label: str,
     refs: list[PositionedRef] | None = None,
     show_zone: bool = False,
+    active_prefix: str | None = None,
 ) -> tuple[Counter, list[BenignFinding]]:
+    """Classify a list of kicad-cli finding dicts into counts + benign findings.
+
+    Shared across `violations` and `unconnected_items` -- both carry the same
+    shape (`type`, `excluded`, `comment`, `description`, `items`), so the
+    same excluded/hygiene/benign handling applies to both. `unconnected_items`
+    used to be printed via a separate loop that never checked `excluded` at
+    all, which meant an excluded-without-comment unconnected item silently
+    produced no HYGIENE signal -- fixed by routing both through here.
+    """
     counts: Counter = Counter()
     benign: list[BenignFinding] = []
+    prefix = active_prefix if active_prefix is not None else f"ACTIVE {label}"
     for v in violations:
         status = "EXCLUDED" if v.get("excluded") else (v.get("severity") or "?")
         counts[(v["type"], status)] += 1
@@ -114,7 +125,7 @@ def summarize_violations(
             "lib_symbol_issues",
             "lib_symbol_mismatch",
         ):
-            print(f"  ACTIVE {label}: {v['type']} :: {v.get('description','')} :: {items}")
+            print(f"  {prefix}: {v['type']} :: {v.get('description','')} :: {items}")
         if v.get("excluded"):
             comment = (v.get("comment") or "").strip()
             if comment:
@@ -173,9 +184,11 @@ def main() -> int:
         unconnected = d.get("unconnected_items", [])
         parity = d.get("schematic_parity", [])
         print(f"unconnected items: {len(unconnected)}")
-        for v in unconnected:
-            items = " | ".join(_describe_item(i, refs) for i in v.get("items", []))
-            print(f"  UNCONNECTED: {v.get('description','')} :: {items}")
+        unconnected_counts, unconnected_benign = summarize_violations(
+            unconnected, "DRC", refs, active_prefix="UNCONNECTED"
+        )
+        counts += unconnected_counts
+        all_benign.extend(unconnected_benign)
         print(f"parity issues: {len(parity)}")
         for v in parity:
             items = " | ".join(_describe_item(i, refs) for i in v.get("items", []))
