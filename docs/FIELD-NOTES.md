@@ -1336,9 +1336,16 @@ normalizing one library file doesn't prevent the same version-era
 artifact from appearing in the next untouched-since-8.0 footprint.
 `check_footprint_library_drift.py`'s `_normalize_fill_synonyms()` now
 treats `none`/`no` as equivalent before comparing, so this class of
-difference is no longer flagged at all. A KiCad bug report with the
-verified root cause above was drafted for upstream filing (this
-environment has no GitLab access to file it directly).
+difference is no longer flagged at all.
+
+**Not a current KiCad bug -- no upstream report needed**: since current
+KiCad (10.0.1) already only ever writes `(fill no)` (confirmed above --
+zero `(fill none)` in KiCad's own bundled libraries or in a live Eagle
+import), the inconsistency was already resolved somewhere between
+version 8.0 and 10.0. There's nothing left to report; a bug report
+would describe behavior that no longer exists in the current release.
+The checker-side normalization above is the complete, correct fix --
+no further action needed on this specific finding.
 
 ---
 
