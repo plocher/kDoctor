@@ -1249,15 +1249,6 @@ attribute-only differences (board outline, silkscreen label, solder
 jumper) are Benign; the 1 fill-keyword difference is Informational.
 Zero of the 4 are Severe.
 
-**Fix options**:
-1. **Update footprint from library** when the placed copy is stale and
-   the library master is correct.
-2. **Update the library master** when the placed copy reflects the
-   desired house standard (for example attrs that should be present on
-   all board-outline/documentation footprints).
-3. **Normalize library syntax** for benign serialization differences
-   such as `fill none` vs `fill no`.
-
 **Validation**:
 - Re-run `poc/check_footprint_library_drift.py`; the specific drift
   finding should clear.
@@ -1291,6 +1282,46 @@ which side is "stale." And "promote the instance's setting into the
 library" only makes sense for a locally-maintained library (e.g. this
 project's own `SPCoast` library) -- never suggest editing a
 third-party/vendor library to match one project's local choice.
+
+**Housekeeping applied (Step-05 pathfinding, 2026-07-27)**: the SPCoast
+library's `Board_*` (all sizes), `SILK_*`, and `Tag-Connect_*_NL`
+("no legs" pogo-pin programming footprints -- pads only, no real
+connector component ever populated) footprint masters were updated to
+carry `(attr exclude_from_pos_files exclude_from_bom)`, matching what
+every placed instance of these already needed. Verified:
+`Board_068x110` and `SILK_BoardID` drift findings cleared entirely
+after the library edit. This is the preferred fix over teaching the
+checker to guess "is this a real component" -- fixing the shared
+library once removes the drift at its source for every project that
+places these footprints, rather than suppressing a symptom per-project.
+
+**New wrinkle this surfaces**: updating a library after a footprint is
+already placed does not retroactively update that placed instance --
+footprints are copied from the library at placement time, so
+`SPCoast:SILK_Label-Power_CP` (already placed before its library master
+was updated) now shows the *mirror-image* finding: library has the
+attrs, placed instance doesn't. The fix is KiCad's own **Update
+Footprints from Library** (Tools menu, or right-click a footprint >
+Update Footprint), with the **"Update/reset fabrication attributes"**
+checkbox enabled specifically (verified against KiCad's own dialog
+source -- separate checkboxes exist for text layers/sizes/positions/
+content, fabrication attributes, clearance overrides, and 3D models, so
+only the fabrication-attributes one is needed here). This is the
+designed tool for exactly this situation, not a workaround needing
+explanation.
+
+**Fill-keyword synonym -- resolved as a checker fix, not a library or
+project issue**: `(fill none)` vs `(fill no)` is a KiCad-internal
+serialization inconsistency (confirmed: DRC's own
+`lib_footprint_mismatch` treats them as equivalent) that neither the
+user nor kDoctor can meaningfully "fix" per-project -- normalizing it in
+one library file doesn't prevent the same synonym pair from appearing
+elsewhere. `check_footprint_library_drift.py`'s
+`_normalize_fill_synonyms()` now treats `none`/`no` as equivalent
+before comparing, so this class of difference is no longer flagged at
+all. A KiCad bug report describing the inconsistency was drafted for
+upstream filing (this environment has no GitLab access to file it
+directly).
 
 ---
 
