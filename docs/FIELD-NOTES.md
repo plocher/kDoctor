@@ -1244,6 +1244,30 @@ library-format-limited today; fixer decisions require intent
 classification (stale instance vs library master missing desired attrs
 vs serialization cleanup).
 
+**Corrected (Step-05 pathfinding, 2026-07-27)**: an earlier report
+claimed placed-footprint drift gets "zero warning from DRC" -- checked
+and that's too strong. `lib_footprint_mismatch` is a real, configured
+DRC rule (confirmed in this project's own `.kicad_pro`,
+`"lib_footprint_mismatch": "warning"`) that did fire earlier in this
+project's history for `Board1` (see the empirical evidence above).
+Running `kicad-cli pcb drc` against the *current* 4 findings, though,
+it fires for none of them -- its scope appears to be pad/graphics/3D-
+model geometry, not attribute-level settings like `exclude_from_bom`/
+`exclude_from_pos_files` (3 of the 4 findings), and it treats the
+fourth (`(fill none)` vs `(fill no)`) as equivalent internally. Always
+run the actual tool and check before asserting what it does or doesn't
+catch -- see the new Reporting section's "verify before asserting"
+doctrine below.
+
+Also corrected: `exclude_from_bom`/`exclude_from_pos_files` are
+supply-chain/procurement decisions, not electro-mechanical ones --
+kDoctor's own domain boundary (jBOM exists specifically to own that
+space) means this checker should surface the disagreement, not decide
+which side is "stale." And "promote the instance's setting into the
+library" only makes sense for a locally-maintained library (e.g. this
+project's own `SPCoast` library) -- never suggest editing a
+third-party/vendor library to match one project's local choice.
+
 ---
 
 ### Doctrine: An embedded worksheet is a frozen snapshot, not a live link -- it can drift silently and invisibly
@@ -1374,3 +1398,235 @@ coordinates alone.
 small addition to the reporting layer, but needs a source-verified or
 documented formula -- not just curve-fitting through two points --
 before it's trustworthy enough to bake into general reporting.
+
+---
+
+## Reporting
+
+How kDoctor should write up a findings report, distinct from what it
+detects. Established via direct editorial review (Step-05 pathfinding,
+2026-07-27) of a draft report against a real project -- the corrections
+below are the reusable lessons, not a one-off style nitpick.
+
+### Doctrine: Standard findings-report shape
+
+**The rule**: One report section per issue *type* (not per instance),
+in this shape:
+- `## <Issue Type Heading>`
+- `**Found**: <N> instances`
+- `### Typical finding` -- one generic, plain-language line showing
+  what the tool's own output looks like, with severity/error-code
+  bracket notation and specific values stripped out (those belong in
+  Specifics, not here).
+- Prose description -- what's actually happening mechanically, why it
+  can matter, framed as awareness rather than a verdict (see next
+  doctrine).
+- `### Options` -- generalized fix approaches, best-to-worst, always
+  including an explicit "accept and exclude" option (see the
+  exclusion-option doctrine below).
+- `### Specifics` -- one numbered entry per actual instance found, with
+  real values/RefDes/paths, not a generic restatement.
+
+**Rationale**: this shape works as both a learning guide (the prose +
+options teach the underlying issue once, generally) and a punchlist
+(the specifics are directly actionable), and maps cleanly onto a future
+"fix this for me using that option" affordance -- each option is
+already a discrete, nameable action, and each specific is already a
+concrete target for it.
+
+**Automation status**: Design pattern for any reporter that ingests a
+list of findings and presents them to a human; not yet a shared
+template/renderer in `poc/*.py` -- each checker's CLI currently prints
+its own ad hoc format.
+
+---
+
+### Doctrine: Report what's true, not what you presume should be true
+
+**The rule**: A cross-field/cross-document comparison finding (e.g.
+schematic vs. PCB title-block fields disagreeing) must not presume a
+"these should always match" policy unless that's actually established.
+Different fields have different legitimate semantics, and treating
+every disagreement as an error is both inaccurate and bad mentoring --
+it trains the user to distrust or ignore the checker once they hit the
+first false alarm.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: a draft
+report on sch/pcb title-block mismatches treated every field the same
+way ("pick the correct value, set it on both sides"). Corrected,
+per-field reality is materially different:
+- `Comment9` (status) disagreeing is *not* automatically a problem --
+  it can reflect completely normal revision-lifecycle asynchrony (e.g.
+  a committed schematic at rev 1.0 "active" paired with a PCB rev 1.0B
+  still "experimental" while a new revision is in progress). Whether
+  it's a real issue or expected async is a judgment call for the human,
+  not something the checker should assume either way.
+- `Comment2` (project description) *should* generally agree across sch
+  and pcb -- when it disagrees, that's a real, fixable question of
+  which value (or a new third value) is correct.
+- `Comment3`/`Comment4` are legitimately document-specific and can be
+  the same, different, or empty on each side -- these should be
+  reported informationally (`sch: <value>  pcb: <value>`) if at all,
+  never flagged as a "mismatch."
+- Where a project's `Company` field resolves to a known convention
+  (`MRCS`/`SPCoast`), there may be company-specific rules about which
+  fields must agree -- a candidate for an actual validated check later,
+  not something to assume today.
+
+**Reporting habit**: before writing "X and Y disagree" as a problem,
+ask what the field is actually *for* and whether disagreement is even
+meaningful for it. Frame genuinely ambiguous cases (like `Comment9`) as
+awareness ("this may or may not matter here") with a worked example,
+not as a flat error.
+
+**Automation status**: Design correction for report-writing; the
+underlying checker (`check_metadata_conventions.py`) still treats all
+five field-agreement checks as equal-severity findings -- narrowing
+`Comment9`'s severity/framing specifically is flagged but not yet
+implemented (see the existing "future spike" open question in the
+Metadata section above, which this doctrine sharpens).
+
+---
+
+### Doctrine: Don't invent downstream consequences you haven't verified
+
+**The rule**: Describing *why a finding might matter* must stick to
+mechanically-verified facts, not plausible-sounding but unconfirmed
+risk narratives. A specific, invented consequence ("your BOM generation
+is either silently missing a real part or silently including a
+mechanical-only one") reads as authoritative but is not something the
+checker actually verified -- if it turns out wrong, it damages trust in
+real findings the checker *does* verify.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: a draft
+report on footprint-library drift asserted a specific BOM-generation
+failure mode that was never checked against how BOM generation actually
+consumes these attributes -- called out directly as "made up slop."
+The corrected framing sticks to what's actually known: the placed
+instance and the library disagree; either the library was updated since
+placement, or the designer deliberately edited the instance for a
+reason the checker can't see. Report the disagreement and let the
+designer interpret its significance.
+
+**Reporting habit**: for every consequence/risk sentence in a report,
+ask "did I verify this, or does it just sound plausible?" If it's the
+latter, cut it or reframe it as a question rather than a claim.
+
+**Automation status**: Editorial discipline, not automatable --
+applies to every future hand-written or LLM-generated report section.
+
+---
+
+### Doctrine: Verify tool behavior empirically before asserting it in a report
+
+**The rule**: Claims about what a KiCad tool does or doesn't detect
+("DRC never flags X") must be checked against the actual tool output on
+real data before being stated in a report, not asserted from general
+impression or memory.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: a draft
+report claimed PCB footprint drift gets "zero warning from DRC." This
+was wrong in the general case -- `lib_footprint_mismatch` is a real,
+configured DRC rule that had already fired earlier in this same
+project's history (see the footprint-drift doctrine above). Checking
+`kicad-cli pcb drc`'s actual JSON output against the current 4 findings
+produced the real, more precise answer: it fires for none of them,
+likely because its scope is geometry (pads/graphics/3D models), not
+attribute-level settings, and it treats one of the four differences as
+equivalent internally. The corrected claim is narrower and defensible;
+the original one was not, despite sounding reasonable.
+
+**Reporting habit**: run the actual command/tool against the actual
+file before writing a sentence about what it does or doesn't catch.
+
+**Automation status**: Editorial discipline; also a good candidate for
+a standing pre-publish check on any generated report ("does this report
+assert any tool behavior that wasn't captured in a command run this
+session?").
+
+---
+
+### Doctrine: Stay inside kDoctor's own domain boundary when framing options
+
+**The rule**: kDoctor's job is electro-mechanical correctness and
+quality, not supply-chain/procurement classification (BOM inclusion,
+position-file inclusion, sourcing) -- that space is deliberately owned
+by jBOM. A finding that touches both (e.g. a footprint's
+`exclude_from_bom`/`exclude_from_pos_files` attrs disagreeing between
+placed instance and library) should be surfaced, but the report must
+not make the supply-chain call itself.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: a draft
+report concluded a library was "stale" based on a BOM/pos-file
+attribute disagreement -- overstepping into a decision that isn't
+kDoctor's to make. jBOM's own inventory data is the better cross-check
+for this class of question (a candidate future check: lint jBOM's
+inventory classification against SPCoast library attr settings for
+alignment), not kDoctor inferring intent from the PCB file alone.
+
+**Reporting habit**: when a finding straddles kDoctor's and jBOM's
+domains, describe the disagreement and point at the right tool/data
+source for resolving it, rather than resolving it inside kDoctor's own
+report.
+
+**Automation status**: Design boundary, not yet enforced by any
+checker; worth keeping in mind as new PCB-side checks are built.
+
+---
+
+### Doctrine: "Accept and exclude" is always a legitimate option, never a last resort
+
+**The rule**: Every findings report's Options list should include an
+explicit, neutrally-worded "accept this and exclude it (with a
+rationale comment)" option -- consistent with kDoctor's existing
+exclusion-hygiene doctrine (Power modeling section) -- rather than
+framing "leave it as-is" as something a competent designer would never
+do.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: a draft
+report's options list for embedded-worksheet drift ended with "Leave
+the stale embed -- never correct; this is exactly the kind of silent
+gap this check exists to close," called out directly as "simply bad
+advice." The corrected framing lists it neutrally alongside the other
+options: update from the original, switch to a live link, or leave it
+as-is and exclude the finding.
+
+**Reporting habit**: never write an option as "never do this" unless
+it's actually unsafe (e.g. leaving a real electrical defect
+unaddressed) -- a designer choosing to formally accept a known,
+documented deviation is a legitimate outcome this whole exclusion
+mechanism exists to support.
+
+**Automation status**: Editorial discipline; already partially enforced
+mechanically by exclusion-hygiene checking (an exclusion without a
+comment is flagged), which is the right place to enforce it, not by
+discouraging exclusion as a choice in the first place.
+
+---
+
+### Doctrine: Give concrete, step-by-step remediation instructions, not vague GUI hand-waving
+
+**The rule**: When a fix option requires a GUI action, spell out the
+actual menu path and steps (per platform, if it differs) rather than a
+generic "use the GUI to re-select/re-apply X."
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: a draft
+report's embedded-worksheet fix option said "KiCad GUI: re-select/
+re-apply the page layout file so it re-snapshots" -- vague enough that
+a less experienced user has to go rediscover the exact steps
+themselves. The corrected version gives the literal path (File > Page
+Settings > Page layout description file), what to clear/select to
+switch between an external reference and an embedded one, and a
+fallback (edit `.kicad_pro`/layout files directly in a text editor if
+the GUI misbehaves).
+
+**Reporting habit**: for every GUI-driven fix option, either give the
+exact steps or explicitly note that they still need to be worked out --
+don't present vague guidance as if it were already a complete
+instruction.
+
+**Automation status**: Editorial discipline; a good target for a
+shared per-platform "how to do X in KiCad" snippet library once enough
+of these accumulate to be worth deduplicating.
+
+---
