@@ -288,15 +288,30 @@ detail so a future spike doesn't have to re-derive the reasoning:
   place).
 - **Eagle-duplicate-footprint checker** — partially explored, not built
   as a dedicated tool; a real remaining gap, not a dead end. This step
-  investigated Eagle-descended footprints along two paths: the
+  investigated Eagle-descended footprints along three paths: the
   symbol-side analog (`SPCoast-eagle:+5V`, never remapped to
   `power:+5V`, blocked on a real 2.54mm pin-offset between the two
-  symbols -- still open), and footprint-library serialization artifacts
+  symbols -- still open); footprint-library serialization artifacts
   across 6 Eagle-import-descended project libraries (the
   `generator_version`-correlated `fill none`/`fill no` root-cause work
-  under check #20). Neither constitutes the originally-scoped "flag a
-  footprint duplicating a canonical KiCad/curated-SPCoast alternative"
-  detector -- left for a future spike.
+  under check #20); and a bounded affinity-data pass importing two real
+  MRCS-family Eagle boards via `kicad-cli pcb import --format eagle`,
+  which confirmed a distinct structural artifact (Eagle-imported
+  footprints carry bare, unqualified names -- no `Library:` prefix at
+  all, already caught incidentally by check #20's `UNRESOLVED_LIBRARY`
+  state), several high-confidence duplicate candidates backed by real
+  pad-geometry data (`LED3MM`, `TO92-CBE`/`EBC`, locking pin-header
+  variants, the MRCS logo silkscreen), an explicit false-positive
+  calibration case (`G5V-2` vs. SPCoast's `G2RL-2` -- name similarity
+  alone is not a sufficient duplicate signal), a distinct
+  "placeholder-footprint" finding type (`dummyfp0`/`dummyfp1`), and a
+  repeatable scaling procedure now explicitly informed by jBOM's
+  `sophisticated_inventory_matcher.py` signal-voting scorer and
+  `package_matching.py`'s package-family table -- both directly
+  portable to this domain per the user's own suggestion. Full writeup:
+  `FIELD-NOTES.md`'s "Eagle-imported footprints carry real, findable
+  duplication" doctrine entry (PCB section). Still not built as a
+  dedicated tool -- left for a future spike.
 - **KiCad bug report for the `fill none`/`fill no` serialization
   inconsistency** — investigated, then explicitly not filed. Verified
   empirically (direct Eagle-board import test + `generator_version`

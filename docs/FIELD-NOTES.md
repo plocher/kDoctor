@@ -1432,6 +1432,163 @@ GUI action (re-embedding), not yet scriptable via `kicad-cli`.
 
 ---
 
+### Design-only: Eagle-imported footprints carry real, findable duplication against KiCad/curated libraries -- confirmed via two real boards, not yet a built checker
+
+**The rule**: `kicad-cli pcb import --format eagle` produces placed
+footprints with **bare, unqualified names** (no `Library:` prefix at
+all) -- itself a distinct, generalizable Eagle-import artifact, separate
+from any duplication question. Beyond that structural fact, real Eagle
+boards do carry genuine duplicate-footprint candidates against KiCad's
+bundled libraries and/or SPCoast's own curated library -- confirmed
+with real pad-geometry data on a small sample, not yet built as a
+dedicated checker.
+
+**Empirical evidence (Step-05 pathfinding, 2026-07-27)**: imported two
+real, unrelated MRCS-family boards (`MRCS-ATSN.brd` -- 26 unique
+footprint names; `MRCS-RelayBreakout.brd` -- 6 unique footprint names)
+via `kicad-cli pcb import --format eagle`. Findings:
+- **Structural**: every imported footprint name across both boards is
+  bare/unqualified (`LED3MM`, not `SomeLib:LED3MM`) -- confirmed on 32
+  distinct names, zero exceptions. This alone means
+  `check_footprint_library_drift.py`'s existing `UNRESOLVED_LIBRARY`
+  state already correctly flags every Eagle-imported footprint as
+  unresolvable against `fp-lib-table` today, without new code -- it
+  just can't say *which* curated footprint it duplicates.
+- **High-confidence duplicate candidates** (name similarity + a
+  structurally-matching pad geometry):
+  - `LED3MM` (2 pads named `A`/`K`, round thru_hole, 1.8796mm pad,
+    0.8128mm drill, 2.54mm pitch) -- classic THT 3mm LED footprint,
+    matches the shape of KiCad's bundled `LED_THT:LED_D3.0mm` family.
+  - `TO92-CBE`/`TO92-EBC` (3 oval pads named `B`/`C`/`E`,
+    2.6416x1.3208mm, 2.54mm pitch) -- classic TO-92 pinout-variant
+    footprint, matches the shape of KiCad's bundled
+    `Package_TO_SOT_THT` TO-92 pinout-variant family.
+  - `1X02_LOCK`/`1X03`/`1X04_LOCK`/`1X08_LOCK`/`MOLEX-1X4_LOCK` --
+    Eagle locking pin-header variants, almost certainly duplicating
+    KiCad's `Connector_PinHeader_2.54mm` family already used natively
+    elsewhere in this same project.
+  - `MRCS-LOGO`/`MRCSLOGOTOP` -- Eagle board-logo silkscreen graphics,
+    duplicating SPCoast's own purpose-built `SILK_Logo-MRCS.kicad_mod`
+    (a curated equivalent already exists in this exact case, not just
+    a KiCad-bundled analog).
+  - `AXIAL-0.4`, `DIODE-ZENER`, `DO41-7.6`,
+    `C025-030X050`/`C050-025X075`/`C050-050X075`, `DIODE-1N4001` --
+    name/purpose strongly suggest KiCad's
+    `Resistor_THT`/`Diode_THT`/`Capacitor_THT` families; not
+    pad-geometry-verified this pass.
+  - `BOARD-DINRAIL-2.7IN-16CM` -- matches a naming/purpose pattern
+    already seen recurring informally:
+    `Core-ESP32-Devkit.pretty/BOARD-DINRAIL-3.17IN-IOB.kicad_mod` is a
+    same-convention, different-dimension DIN-rail board-outline
+    footprint from an earlier, unrelated finding this session --
+    suggests this class of footprint is already being reinvented
+    per-project rather than consolidated into SPCoast's shared
+    library.
+- **False-positive calibration case (important)**: `G5V-2` (Eagle,
+  Omron G5V-2 relay) superficially resembles SPCoast's own
+  `Relay_DPDT_Omron_G2RL-2.kicad_mod` -- same manufacturer, same
+  general DPDT-relay purpose, same naming family -- but they are
+  genuinely different part numbers with (presumably) different
+  footprints. Name-similarity alone is not a sufficient duplicate
+  signal; this pair was deliberately not pad-geometry-verified, since
+  the point is that name similarity *alone* would have wrongly flagged
+  it.
+- **Distinct, non-duplicate finding type surfaced along the way**:
+  `dummyfp0`/`dummyfp1` in `MRCS-RelayBreakout.brd` are literal
+  placeholder footprints in the *source Eagle project itself*
+  (pre-existing Eagle-side technical debt, not an import artifact).
+  This is a "missing real footprint assigned" finding, a different
+  kind of problem than "duplicates a real footprint" -- worth its own
+  finding type if this work continues, not folded into duplicate
+  detection.
+
+**Repeatable pattern for scaling this further** (not yet automated) --
+**now informed by jBOM's electro-mechanical matcher**: jBOM already
+solves a structurally identical problem -- matching one real-world item
+against library candidates using several individually-imperfect signals
+-- in `jBOM/src/jbom/services/sophisticated_inventory_matcher.py` and
+`jBOM/src/jbom/common/package_matching.py`. Its architecture is
+directly portable here, not just analogous:
+1. `kicad-cli pcb import --format eagle --output <tmp>.kicad_pcb
+   <source>.brd` against any Eagle `.brd`.
+2. Extract each placed footprint's bare name + a pad-geometry signature
+   (count, shape, size, drill, pitch) -- the same signature machinery
+   `footprint_lineage_service.py` already builds for drift comparison
+   is directly reusable here.
+3. Compare against every footprint resolvable via the project's
+   `fp-lib-table` (KiCad-bundled + SPCoast curated) using a
+   **signal-voting scorer** ported from
+   `SophisticatedInventoryMatcher._evaluate_non_passive_signals`/
+   `_calculate_match_score`, rather than a hand-rolled two-signal
+   AND/OR rule:
+   - **Name/identity signal**: reuse
+     `_normalize_identifier`/`_tokenize_identifier`/
+     `_token_overlap_ratio` directly -- it normalizes unit/synonym text
+     (already canonicalizes `SOIC`/`SOP`/`SSOP`->`smalloutline`,
+     `DPAK`/`D2PAK`->`to252`, `TOnn`->`toN`, which directly
+     disambiguates `TO92-CBE` against KiCad's `TO-92` family),
+     tokenizes, then scores via a Jaccard-style overlap ratio with the
+     three confidence tiers jBOM already tuned (>=0.80 strong / >=0.60
+     medium / >=0.40 weak) -- a real fuzzy-match algorithm, not naive
+     substring containment, and it would correctly keep `G5V-2` and
+     `G2RL-2` from token-overlapping strongly (no shared normalized
+     tokens beyond generic relay terms).
+   - **Package-family signal**: reuse
+     `extract_package_from_footprint`/`footprint_matches_package`
+     (`package_matching.py`)'s curated SMD/THT package-token table
+     (SOT-23, TO-92, DIP, 0603, etc., dash-insensitive) as a second,
+     independent vote -- it classifies package *family* from the name
+     string alone, complementary to (not a substitute for) real pad
+     geometry.
+   - **Geometry signal**: pad count/shape/drill/pitch read directly
+     from the imported `.kicad_pcb`'s real sexp data -- strictly
+     better evidence than jBOM's text-regex proxies for the same idea
+     (`_extract_pin_count_candidates`/`_extract_pitch_candidates_mm`
+     parse pin-count/pitch out of free-form inventory text because
+     jBOM has no geometry to read; this checker can read the real pad
+     blocks instead, so this signal should carry more weight here than
+     its jBOM analog does for inventory matching).
+   - **Hard-reject short-circuits**: port the *pattern* (not the
+     specific thresholds) of flagging a structural mismatch (e.g.
+     pad/pin-count conflict, package-family conflict) as a hard reject
+     regardless of accumulated score -- this is what keeps a strong
+     name match from overriding a genuine geometry mismatch.
+4. Sum weighted per-signal contributions into a single score (mirroring
+   `_calculate_match_score`'s additive model) instead of a rigid
+   both-signals-must-agree gate; treat the top-scoring library
+   candidate -- with a minimum-margin check over the runner-up,
+   mirroring `MatchingOptions.non_passive_top_margin` -- as the
+   reported duplicate candidate, surfaced with its full per-signal
+   contribution breakdown for human review, matching the
+   `debug_info`/`contributions` shape jBOM already produces.
+
+**Scope note**: this pass deliberately sampled 2 boards out of a much
+larger `~/Dropbox/eagle/*` tree (chosen for small, diverse real-world
+coverage, not exhaustiveness) -- correct as far as it goes, not a claim
+of completeness. A future spike should run the same procedure across
+more boards before treating the candidate list above as final, and
+should pad-geometry-verify the "not yet verified" candidates above.
+
+**Automation status**: Design-only / data-gathering pass, no detector
+built. Two directly reusable, already-implemented primitives are now
+identified across two different projects:
+`poc/services/footprint_lineage_service.py`'s pad-signature extraction
+(kDoctor) for the geometry signal, and jBOM's
+`sophisticated_inventory_matcher.py` signal-voting scorer plus
+`package_matching.py`'s package-family table (both under
+`jBOM/src/jbom/{services,common}/`) for the name/identity and
+package-family signals. The net-new work narrows to: (a) the
+Eagle-import-then-extract pipeline step, (b) the fp-lib-table-wide
+candidate-enumeration loop, and (c) porting/re-tuning jBOM's scoring
+weights and hard-reject thresholds to this domain -- its exact numeric
+weights were tuned for inventory-vs-schematic matching, not
+footprint-vs-footprint matching, and should be re-validated against
+this checker's own confirmed-duplicate and false-positive cases above
+before being trusted as-is. See `docs/CHECKS.md`'s "PCB-domain checks
+explicitly pruned or deferred" entry for this checker's overall status.
+
+---
+
 ## Process
 
 ### Doctrine: Read F8 reports and DRC --schematic-parity
