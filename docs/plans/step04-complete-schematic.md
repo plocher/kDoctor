@@ -291,3 +291,10 @@ total: 0
 * Commit with detailed Step-04 completion message
 * Tag: `step-04-complete-schematic-checkpoint`
 * Step-05 handoff: PCB development begins
+
+## 6.9. Fixture-Integrity Addendum (added 2026-07-28, per Step-05 pre-work finding)
+**Discrepancy found**: this document's Section 6.2 ("Error Surface Discovery") states `cpNode-IOX-broken` carries "28 total violations: 3 errors, 25 warnings" as its permanent "before" fixture. Independently re-running `poc/erc_drc_summary.py` against the actual committed fixture, and separately checking `reports/step04-initial-findings/` (captured the same session), both show only the 25 warnings -- the 3 errors (duplicate refdes, unannotated symbol) are not present in either the live repo state or that session's own capture.
+
+**Root cause (most likely, not directly reproduced)**: Step-05's own pre-work investigation into PCB Design Blocks fragility found first-party evidence (a duplicate `IOX_Plugin_Footprint` group entry, silently deduplicated by KiCad's own save path -- see `docs/FIELD-NOTES.md`'s design-blocks section and GitLab #25026) that repeated design-block placement can transiently produce annotation collisions. The most likely explanation here is the same class of event: a design-block placement transiently produced the 3 errors, and a routine re-annotate (a normal step when finishing schematic work, and not itself a bug) cleared them before any capture ran that session. This is offered as the most likely explanation given the corroborating evidence, not as a confirmed reproduction -- no minimal from-scratch repro was attempted.
+
+**Disposition**: no fix needed -- the fixture's actual, currently-committed state (25 warnings, 0 errors) is real and has been independently re-verified multiple times since (see `reports/step05/fixture-catalog.md`). This addendum exists only to correct the historical record in Section 6.2 above, which is left unedited so the discrepancy itself remains visible rather than silently smoothed over.

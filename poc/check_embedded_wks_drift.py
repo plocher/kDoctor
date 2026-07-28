@@ -60,6 +60,14 @@ def main() -> int:
     print(f"canonical_source={canonical_path}")
     print(f"state={record.state.value}")
     print(f"reason={record.reason}")
+    if record.canonical_under_version_control is not None:
+        print(f"canonical_under_version_control={record.canonical_under_version_control}")
+        if not record.canonical_under_version_control:
+            print(
+                "INFORMATIONAL: canonical worksheet source is not under version control "
+                "-- no history/rollback if it's edited or lost. Detection only; "
+                "moving it into git is out of scope for this checker."
+            )
     if record.diff_summary:
         print("--- diff (embedded vs canonical) ---")
         print(record.diff_summary)

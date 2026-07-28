@@ -56,6 +56,16 @@ class EmbeddedWksRecord:
     state: EmbeddedWksState
     reason: str
     diff_summary: str
+    canonical_under_version_control: bool | None = None
+    """Whether `canonical_path` resolves inside a git work tree.
+
+    None when the canonical file's existence was never confirmed (NOT_EMBEDDED,
+    CANONICAL_MISSING) -- there's nothing to check version control status of.
+    This is an independent, additive signal, not a replacement for `state`:
+    a file can simultaneously match/drift *and* be unversioned. Detection
+    only -- no requirement (and no mechanism here) to move a canonical
+    source under version control; see FIELD-NOTES.md's embedded-wks entry.
+    """
 
 
 def _extract_balanced_block(text: str, key: str, start_pos: int = 0) -> tuple[str, int] | None:
@@ -131,6 +141,22 @@ def _decode_embedded_data(blob: str) -> bytes:
     return result.stdout
 
 
+def _is_under_version_control(path: Path) -> bool:
+    """Return True if `path` resolves inside a directory tree with a `.git` entry.
+
+    Walks up from the resolved (symlink-following) path's parent directory,
+    checking for a `.git` file or directory at each level -- the same signal
+    `git rev-parse --is-inside-work-tree` relies on, without shelling out.
+    A `.git` *file* (not just a directory) is also accepted, since that's
+    how git worktrees and submodules mark their working tree root.
+    """
+    current = path.resolve().parent
+    for candidate in (current, *current.parents):
+        if (candidate / ".git").exists():
+            return True
+    return False
+
+
 class EmbeddedWksService:
     """Compare an embedded worksheet inside a KiCad project file against its canonical source."""
 
@@ -157,6 +183,8 @@ class EmbeddedWksService:
                 diff_summary="",
             )
 
+        canonical_under_version_control = _is_under_version_control(canonical_path)
+
         blob = _extract_data_blob(file_block)
         if blob is None:
             return EmbeddedWksRecord(
@@ -164,6 +192,7 @@ class EmbeddedWksService:
                 state=EmbeddedWksState.DECODE_ERROR,
                 reason="could not locate a (data |...|) blob in the embedded file block",
                 diff_summary="",
+                canonical_under_version_control=canonical_under_version_control,
             )
 
         try:
@@ -174,6 +203,7 @@ class EmbeddedWksService:
                 state=EmbeddedWksState.DECODE_ERROR,
                 reason=f"failed to decode embedded data: {exc}",
                 diff_summary="",
+                canonical_under_version_control=canonical_under_version_control,
             )
 
         canonical_bytes = canonical_path.read_bytes()
@@ -183,6 +213,7 @@ class EmbeddedWksService:
                 state=EmbeddedWksState.MATCHES_CANONICAL,
                 reason="embedded copy matches canonical source byte-for-byte",
                 diff_summary="",
+                canonical_under_version_control=canonical_under_version_control,
             )
 
         diff_lines = list(
@@ -199,4 +230,5 @@ class EmbeddedWksService:
             state=EmbeddedWksState.DRIFTED,
             reason="embedded copy differs from canonical source",
             diff_summary="\n".join(diff_lines),
+            canonical_under_version_control=canonical_under_version_control,
         )

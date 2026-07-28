@@ -1430,6 +1430,24 @@ shows all expected fields (e.g. Comment9/status).
 embedded file + one canonical path per run). Fixer is a known KiCad
 GUI action (re-embedding), not yet scriptable via `kicad-cli`.
 
+**Related, additive finding (Step-05 closeout, 2026-07-28)**: whether
+the canonical `.kicad_wks` source itself is under version control is a
+different question from drift, and was originally left as an open
+"unversioned external file dependency" item in this step's own plan
+(`docs/plans/step05-pcb-development.md` Section 3.1) -- confirmed
+out of scope to *fix* (moving external KiCad libraries/templates into
+git is not this pathfinding effort's job), but a real, previously
+unbuilt detection gap. Built as an additive, independent signal on
+`EmbeddedWksRecord` (`canonical_under_version_control`) rather than a
+new drift state, since a file can simultaneously match/drift *and* be
+unversioned. Confirmed empirically against the real canonical source:
+`~/Dropbox/KiCad/SPCoast.kicad_wks` (the file both `cpNode-IOX`'s and
+`cpNode-IOX-broken`'s `page_layout_descr_file` resolve to, via a symlink
+at `SPCoast_KiCad_Library/resources/SPCoast.kicad_wks`) has no `.git`
+anywhere in its parent chain -- `canonical_under_version_control=False`
+for both fixtures, correctly, since they share the same canonical file.
+See `CHECKS.md` #23.
+
 ---
 
 ### Design-only: Eagle-imported footprints carry real, findable duplication against KiCad/curated libraries -- confirmed via two real boards, not yet a built checker
