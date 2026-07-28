@@ -54,16 +54,26 @@ pathfinding series (Steps 1-5) built. Phase 1 itself has not started
 yet -- this pathfinding series was the precursor to it, not Phase 1
 under a different name.
 
-**Expected activities** (refine during planning -- possibilities, not
-commitments):
-- May include producing `docs/SPIKE1-FINDINGS.md`, answering
-  `ARCHITECTURE.md`'s 8 Phase-1 decision questions from this pathfinding
-  series' accumulated evidence.
-- May include a first attempt at one or more of `ARCHITECTURE.md`'s
-  three Phase-1 proof points: (A) an interactive issue tracker across
-  multiple check types, (B) KiCad integration actually applying a fix
-  (plugin/IPC/file-based), (C) a fixer marketplace with multiple
-  options and confidence scoring.
+**Expected activities**: start the kDoctor MVP spike --
+`ARCHITECTURE.md`'s Phase 1 proof-of-concept spike. That's the
+activity, not a hedge.
+
+Related possibilities to weigh during planning (not commitments, and
+not necessarily all in Step-06 alone):
+- Finishing the MVP may span more than one step -- Step-06 shouldn't
+  assume it closes in a single pass.
+- The work likely concentrates on `ARCHITECTURE.md`'s three Phase-1
+  proof points: (A) an interactive issue tracker across multiple check
+  types, (B) KiCad integration actually applying a fix (plugin/IPC/
+  file-based), (C) a fixer marketplace with multiple options and
+  confidence scoring.
+- Producing `docs/SPIKE1-FINDINGS.md` (answering `ARCHITECTURE.md`'s 8
+  decision questions from this pathfinding series' accumulated
+  evidence) is one candidate first move, not the only one.
+- Work may diverge into building or improving KiCad-facing tooling
+  itself (e.g. a real plugin/IPC integration, or contributions to
+  `kicad-cli`), not just kDoctor-side scripts -- a real possibility
+  proof point B could surface, not a decision made here.
 
 Scope, sequencing, and which checks (of the 23 in `CHECKS.md`) to build
 around are Step-06's own decisions to make during its own planning, not
