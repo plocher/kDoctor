@@ -38,8 +38,85 @@ active vs excluded vs orphaned-excluded (see CONTEXT: orphan echo).
 `schematic_parity`. Parity is where footprint/field/net drift shows up
 after schematic edits.
 
+**Step-05 additions**: nearest-known-RefDes + distance annotation for
+ownerless items (vias, bare tracks) computed directly from the same
+project file, since a raw coordinate alone doesn't locate a finding for
+a human; a provisional (not source-verified) worksheet zone reference
+for schematic-mode findings; a distinct benign/acknowledged section for
+excluded violations that carry a rationale comment, separate from both
+active findings and exclusion-hygiene warnings; and unifying
+`unconnected_items` through the same excluded/hygiene/benign
+classification as `violations` (they previously bypassed it entirely,
+so an unconnected item excluded without a comment produced no HYGIENE
+signal). See `FIELD-NOTES.md`'s Reporting section for the underlying
+report-shape doctrine (severity bucketing, don't itemize bulk
+in-progress-routing noise, etc.).
+
 **POC**: `poc/erc_drc_summary.py` (partial — detector+reporter only, needs fixer/validator)
 **Tier**: 2 (deterministic detection + user-guided fix)
+
+### 19. Sch/PCB title-block field agreement
+For each of Company, Comment9 (status), Issue Date, Comment1
+(designer), and Comment2 (summary), compare the schematic's and PCB's
+title-block copies directly instead of resolving `sch_value or
+pcb_value` (which silently hides disagreement as long as one side is
+non-empty). Flags a mismatch when both sides are non-empty and differ.
+Not every field's disagreement carries the same weight -- `Comment9`
+can legitimately reflect normal revision-lifecycle asynchrony rather
+than an error; see `FIELD-NOTES.md`'s Reporting section for the
+corrected, per-field framing.
+
+**POC**: `poc/check_metadata_conventions.py` (`_check_field_agreement`)
+**Tier**: 2 (deterministic detection; fix is a human decision on which value is correct)
+
+### 20. PCB footprint-vs-library drift
+Compares each placed PCB footprint's pads, footprint-local drawing
+primitives, and attrs against its current `.pretty` library master --
+structured field comparison, not raw text, after normalizing two real
+serialization gotchas found this step: KiCad composes a footprint's
+placement rotation into each pad's own angle field (not its x/y), and
+`(fill none)`/`(fill no)` are functionally-equivalent synonyms across
+KiCad versions. Also resolves the originally-separate
+"footprint-resolvability" check item as a byproduct: `UNRESOLVED_LIBRARY`
+(library not in fp-lib-table, unsupported format e.g. Eagle `.lbr`, or
+path not a `.pretty` directory) and `MISSING_LOCAL_OR_PARENT`
+(footprint file not found in the resolved library) fire whenever a
+placed footprint's library reference doesn't resolve -- see the
+pruned-checks note below for why a separate standalone tool wasn't
+built for that.
+
+**POC**: `poc/check_footprint_library_drift.py` + `poc/services/footprint_lineage_service.py`
+**Tier**: 2 (deterministic detection; fixer requires house-standard judgment -- instance vs. library master, see `FIELD-NOTES.md`)
+
+### 21. Embedded worksheet (.kicad_wks) drift
+When a project's `page_layout_descr_file` is a `kicad-embed://<name>`
+URI, KiCad has copied the referenced `.kicad_wks` bytes directly into
+the schematic at embed time -- a frozen snapshot, not a live link.
+Decodes the embedded blob (base64 of a Zstandard-compressed stream,
+reverse-engineered; no KiCad documentation found describing the
+format) and diffs it byte-for-byte against the canonical source file,
+rather than trusting the embedded `(checksum ...)` field (algorithm
+never identified). Reports `CANONICAL_MISSING` when the canonical
+source can't be found at all -- sufficient signal on its own; whether
+that canonical file is itself under version control is a separate,
+deliberately out-of-scope question (see pruned-checks note below).
+
+**POC**: `poc/check_embedded_wks_drift.py` + `poc/services/embedded_wks_service.py`
+**Tier**: 2 (deterministic detection; fixer is a known KiCad GUI action -- re-embed -- not yet scriptable via `kicad-cli`)
+
+### 22. Symbol-lineage `extends`-inheritance resolution
+`poc/services/symbol_lineage_service.py` (pre-existing, Step-04-era)
+had a real bug: KiCad's `(extends "Base")` symbol-inheritance feature
+means a derived library symbol carries only property overrides, no
+pins/graphics of its own -- unresolved, this read as "library symbol is
+broken" (0 parent pins) rather than what it actually was. Fixed by
+recursively resolving the `extends` chain before pin/property
+comparison, in both the coarse match/drift classification and the
+detailed diff. Also generalizes: any symbol whose parent uses `extends`
+now compares correctly instead of always appearing drifted.
+
+**POC**: `poc/services/symbol_lineage_service.py` (`_resolve_extends_block`, `_has_extends`)
+**Tier**: 1 (deterministic parser fix)
 
 ### 14. Design-block registration hygiene + broken reference audit
 For every schematic `group` that declares a design-block `lib_id`:
@@ -184,6 +261,49 @@ per item:
 - General "does an ungrouped region match a catalogued block"
   discovery — genuinely Tier 3 (subgraph-isomorphism); a real design-only
   discovery target if ever pursued, distinct from #14-15's tractable slice.
+
+### PCB-domain checks explicitly pruned or deferred (not discovery targets)
+Evaluated during Step-05 (PCB Development Pathfinding) and either
+deliberately not built, or built and then retired -- captured here in
+detail so a future spike doesn't have to re-derive the reasoning:
+- **PCB Design Blocks usage advisory** — dead end, not pursued. KiCad
+  10's PCB Design Blocks feature is too fragile/immature to be a
+  supported feature for this initial kDr effort: the same
+  repeated-instance/annotation-collision fragility that grounded the
+  schematic-side design-block-unlink fixer's retirement as an
+  anti-finding (see #14-15 and `FIELD-NOTES.md`'s Design-blocks
+  section) applies at least as strongly on the PCB side, which has had
+  far less real-world hardening. Revisit only if/when KiCad's own
+  Design Blocks feature matures.
+- **Footprint-resolvability as a standalone tool** — superseded, not a
+  gap. Originally scoped as its own checker (every real symbol's
+  Footprint property must be non-empty and resolve against
+  `fp-lib-table`); check #20's `UNRESOLVED_LIBRARY`/
+  `MISSING_LOCAL_OR_PARENT` states already cover this need as a
+  byproduct of drift detection, applied post-placement. A schematic-side,
+  pre-placement version of this check was not built separately, since
+  KiCad's own netlist-import/Update-PCB-from-Schematic step already
+  gates it in practice (a symbol with an empty or unresolvable
+  Footprint field can't produce a placed PCB instance in the first
+  place).
+- **Eagle-duplicate-footprint checker** — partially explored, not built
+  as a dedicated tool; a real remaining gap, not a dead end. This step
+  investigated Eagle-descended footprints along two paths: the
+  symbol-side analog (`SPCoast-eagle:+5V`, never remapped to
+  `power:+5V`, blocked on a real 2.54mm pin-offset between the two
+  symbols -- still open), and footprint-library serialization artifacts
+  across 6 Eagle-import-descended project libraries (the
+  `generator_version`-correlated `fill none`/`fill no` root-cause work
+  under check #20). Neither constitutes the originally-scoped "flag a
+  footprint duplicating a canonical KiCad/curated-SPCoast alternative"
+  detector -- left for a future spike.
+- **KiCad bug report for the `fill none`/`fill no` serialization
+  inconsistency** — investigated, then explicitly not filed. Verified
+  empirically (direct Eagle-board import test + `generator_version`
+  correlation across 6 libraries, 100% consistent) that this is a
+  KiCad 8.0-era save-format artifact already fixed by version 10.0.1 --
+  no current bug exists to report. Resolved as a checker-side
+  normalization instead (check #20).
 
 ## Extensibility foundation
 

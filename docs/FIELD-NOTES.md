@@ -1029,6 +1029,30 @@ class of case most likely to be unstable.
 
 ---
 
+### Doctrine: PCB Design Blocks are a dead end for this initial kDr effort, not just the schematic-side unlink fixer
+
+**The rule**: KiCad 10's PCB-side Design Blocks feature is too
+fragile/immature to be a supported feature for kDoctor's initial
+pathfinding effort -- a deliberate scope decision, not an oversight or
+something merely deprioritized.
+
+**Rationale (Step-05 pathfinding, 2026-07-27)**: the same
+repeated-instance/annotation-collision fragility evidence that
+grounded the schematic-side design-block-unlink fixer's retirement as
+an anti-finding (see the duplicate-bookkeeping doctrine above) applies
+at least as strongly to PCB Design Blocks, which are newer and have had
+far less real-world hardening than their schematic counterpart. A
+"PCB Design Blocks usage advisory" detector was scoped in the original
+Step-05 plan (CHECKS.md #-candidate) but deliberately never built for
+exactly this reason.
+
+**Automation status**: Dead end, not a discovery target for this
+effort. Revisit only if/when KiCad's own PCB Design Blocks feature
+matures -- see `docs/CHECKS.md`'s "PCB-domain checks explicitly pruned
+or deferred" section for the full catalog entry.
+
+---
+
 ## PCB
 
 ### Doctrine: Zone fills go stale after routing changes
