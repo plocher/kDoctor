@@ -1,5 +1,13 @@
 # Full kDoctor Check Sweep — `cpNode-IOX-broken`
 
+> **Superseded (2026-07-28)**: this report predates the broken/good fixture
+> reconciliation and the Eagle-duplicate-footprint affinity-data work. It is
+> kept as a historical snapshot (the routing-gap/D1X8K/origin-convention
+> findings below were real and were acted on), but it no longer reflects
+> either fixture's current state. For current findings, see
+> `reports/step05/fixture-catalog.md` and re-run the listed checker commands
+> directly -- don't treat the numbers below as live.
+
 **Date**: 2026-07-25
 **Subject**: `cpNode-IOX-broken` (`.kicad_sch`, `.kicad_pcb`, `.kicad_pro`, embedded `.kicad_wks`)
 **Tools run**: `poc/erc_drc_summary.py` (sch + drc/parity), `poc/check_design_blocks.py`, `poc/check_local_symbol_overrides.py`, `poc/check_metadata_conventions.py`, plus direct inspection of `.kicad_pro`/title blocks/library files for findings the above tools under-report.

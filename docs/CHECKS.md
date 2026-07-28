@@ -97,9 +97,11 @@ reverse-engineered; no KiCad documentation found describing the
 format) and diffs it byte-for-byte against the canonical source file,
 rather than trusting the embedded `(checksum ...)` field (algorithm
 never identified). Reports `CANONICAL_MISSING` when the canonical
-source can't be found at all -- sufficient signal on its own; whether
-that canonical file is itself under version control is a separate,
-deliberately out-of-scope question (see pruned-checks note below).
+source can't be found at all. Also carries a separate, additive
+`canonical_under_version_control` signal (check #23) -- whether the
+canonical file itself resolves inside a git work tree; detection only,
+since moving a canonical KiCad library/template under version control
+is out of scope for this checker (see check #23 and `FIELD-NOTES.md`).
 
 **POC**: `poc/check_embedded_wks_drift.py` + `poc/services/embedded_wks_service.py`
 **Tier**: 2 (deterministic detection; fixer is a known KiCad GUI action -- re-embed -- not yet scriptable via `kicad-cli`)
@@ -117,6 +119,25 @@ now compares correctly instead of always appearing drifted.
 
 **POC**: `poc/services/symbol_lineage_service.py` (`_resolve_extends_block`, `_has_extends`)
 **Tier**: 1 (deterministic parser fix)
+
+### 23. Canonical worksheet source under version control (informational)
+Independent, additive signal alongside check #21's embedded-wks drift
+detection: whether the canonical `.kicad_wks` source resolves inside a
+directory tree with a `.git` entry (walking up from the resolved,
+symlink-following path). Detection only -- moving a canonical KiCad
+library/template into version control is explicitly out of scope for
+this checker; the finding exists so the fact is visible, not so it can
+be auto-remediated. Confirmed empirically (Step-05 closeout,
+2026-07-28): the real canonical `SPCoast.kicad_wks`
+(`~/Dropbox/KiCad/SPCoast.kicad_wks`, which both `cpNode-IOX`'s and
+`cpNode-IOX-broken`'s `page_layout_descr_file` resolve to via a symlink)
+has no `.git` anywhere in its parent chain --
+`canonical_under_version_control=False` for both real fixtures.
+
+**POC**: `poc/services/embedded_wks_service.py` (`_is_under_version_control`,
+`EmbeddedWksRecord.canonical_under_version_control`) + `poc/check_embedded_wks_drift.py`
+**Tier**: 1 (deterministic detection; informational, no fixer -- see
+`FIELD-NOTES.md`'s embedded-wks doctrine entry for the scope rationale)
 
 ### 14. Design-block registration hygiene + broken reference audit
 For every schematic `group` that declares a design-block `lib_id`:
