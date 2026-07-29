@@ -26,7 +26,7 @@ Verification: diff shows exactly 2 lines/symbol; zero duplicates;
 ERC unchanged; netlist byte-identical.
 
 **POC**: `poc/renumber_power_refs.py` (complete detector→fixer→validator)
-**Tier**: 1 (deterministic detection + safe auto-fix)
+**Capability profile**: automated checker exists; fixer is `auto` (implemented end-to-end).
 
 ### 1-2. ERC/DRC run + grouping + parity
 `kicad-cli sch erc --format json --severity-all <sch>` → group by
@@ -53,7 +53,7 @@ report-shape doctrine (severity bucketing, don't itemize bulk
 in-progress-routing noise, etc.).
 
 **POC**: `poc/erc_drc_summary.py` (partial — detector+reporter only, needs fixer/validator)
-**Tier**: 2 (deterministic detection + user-guided fix)
+**Capability profile**: automated checker exists; fixer response depends on finding class (`manual-mechanical` for known recipes, `manual-thinking` when intent is ambiguous).
 
 ### 19. Sch/PCB title-block field agreement
 For each of Company, Comment9 (status), Issue Date, Comment1
@@ -67,7 +67,7 @@ than an error; see `FIELD-NOTES.md`'s Reporting section for the
 corrected, per-field framing.
 
 **POC**: `poc/check_metadata_conventions.py` (`_check_field_agreement`)
-**Tier**: 2 (deterministic detection; fix is a human decision on which value is correct)
+**Capability profile**: automated checker exists; fixer is `manual-thinking` (human chooses the authoritative value).
 
 ### 20. PCB footprint-vs-library drift
 Compares each placed PCB footprint's pads, footprint-local drawing
@@ -86,7 +86,7 @@ pruned-checks note below for why a separate standalone tool wasn't
 built for that.
 
 **POC**: `poc/check_footprint_library_drift.py` + `poc/services/footprint_lineage_service.py`
-**Tier**: 2 (deterministic detection; fixer requires house-standard judgment -- instance vs. library master, see `FIELD-NOTES.md`)
+**Capability profile**: automated checker exists; fixer is `manual-thinking` (house-standard judgment: instance vs. library master).
 
 ### 21. Embedded worksheet (.kicad_wks) drift
 When a project's `page_layout_descr_file` is a `kicad-embed://<name>`
@@ -104,7 +104,7 @@ since moving a canonical KiCad library/template under version control
 is out of scope for this checker (see check #23 and `FIELD-NOTES.md`).
 
 **POC**: `poc/check_embedded_wks_drift.py` + `poc/services/embedded_wks_service.py`
-**Tier**: 2 (deterministic detection; fixer is a known KiCad GUI action -- re-embed -- not yet scriptable via `kicad-cli`)
+**Capability profile**: automated checker exists; fixer is `manual-mechanical` (known GUI re-embed workflow, not CLI-scriptable yet).
 
 ### 22. Symbol-lineage `extends`-inheritance resolution
 `poc/services/symbol_lineage_service.py` (pre-existing, Step-04-era)
@@ -118,7 +118,7 @@ detailed diff. Also generalizes: any symbol whose parent uses `extends`
 now compares correctly instead of always appearing drifted.
 
 **POC**: `poc/services/symbol_lineage_service.py` (`_resolve_extends_block`, `_has_extends`)
-**Tier**: 1 (deterministic parser fix)
+**Capability profile**: automated checker exists; fixer is `auto` (parser fix implemented).
 
 ### 23. Canonical worksheet source under version control (informational)
 Independent, additive signal alongside check #21's embedded-wks drift
@@ -136,8 +136,7 @@ has no `.git` anywhere in its parent chain --
 
 **POC**: `poc/services/embedded_wks_service.py` (`_is_under_version_control`,
 `EmbeddedWksRecord.canonical_under_version_control`) + `poc/check_embedded_wks_drift.py`
-**Tier**: 1 (deterministic detection; informational, no fixer -- see
-`FIELD-NOTES.md`'s embedded-wks doctrine entry for the scope rationale)
+**Capability profile**: automated checker exists; informational signal only (no fixer by scope).
 
 ### 14. Design-block registration hygiene + broken reference audit
 For every schematic `group` that declares a design-block `lib_id`:
@@ -154,7 +153,7 @@ library for blocks one project doesn't use is not actionable (see
 `docs/plans/step03-design-block-checks.md`).
 
 **POC**: `poc/check_design_blocks.py` + `poc/services/design_block_service.py`
-**Tier**: 1 (deterministic detection)
+**Capability profile**: automated checker exists; fixer is typically `manual-thinking` (restore path or accept orphaning).
 
 ### 15. Design-block instance drift
 Resolve a placed group's member UUIDs to their symbol content
@@ -167,7 +166,7 @@ detection. See `docs/plans/step03-design-block-checks.md` for the
 reproduction recipe and full rationale.
 
 **POC**: `poc/check_design_blocks.py` + `poc/services/design_block_service.py`
-**Tier**: 1/2 (diff is deterministic; judging which side is "correct" is a fix-time decision)
+**Capability profile**: automated checker exists; fixer is mixed (`manual-mechanical` to re-sync, `manual-thinking` to choose source of truth).
 
 ## Checks from founding session (manually proven)
 
@@ -177,14 +176,14 @@ reproduction recipe and full rationale.
 for value/footprint/field regressions. The components diff caught two
 silent BOM regressions the nets diff could not see.
 
-**Tier**: Validator primitive (used by other checks)
+**Capability role**: validator primitive (used by other checks).
 
 ### 4. Duplicate reference detection
 Grep `(property "Reference" "…")` occurrences, `sort | uniq -d`;
 cross-check the `(instances … (reference …))` blocks. Cheap corroborer:
 netlist export's "annotation errors" stdout warning.
 
-**Tier**: 1 (deterministic detection, overlaps with check #7)
+**Capability profile**: automated checker exists; fixer is typically `manual-mechanical` (annotation workflow).
 
 ### 5. Orphan sheet-file detection
 Referenced set: `Sheetfile` properties walked from the root sheet.
@@ -193,14 +192,14 @@ Before declaring dead: grep the whole projects tree for the filename;
 bare-filename refs resolve against the *referencing* project's folder,
 so a same-named file elsewhere does not protect the local orphan.
 
-**Tier**: 2 (deterministic detection, user confirms deletion)
+**Capability profile**: automated checker exists; fixer is `manual-mechanical` (user-confirmed deletion).
 
 ### 6. Exclusion hygiene
 Every entry in `.kicad_pro` `erc_exclusions`/`drc_exclusions` must
 carry a non-empty comment (2nd array element). Flag stale exclusions
 (present in the file but matching no live violation).
 
-**Tier**: 2 (detection + guided fix: prompt for comment or remove stale)
+**Capability profile**: automated checker exists; fixer is mixed (`auto` for stale-removal candidates, otherwise `manual-mechanical` for comment/remediation choice).
 
 ### 8. Pad-without-pin parity (EP / NC audit)
 Compare footprint pad numbers against symbol pin numbers per
@@ -210,7 +209,7 @@ symbol should carry an `unconnected`-type pin to silence F8 warnings).
 Signal source today: F8 update report warnings; direct detection:
 netlist `libparts` pins vs board pad lists.
 
-**Tier**: 2/3 boundary (requires component knowledge to classify EP vs NC)
+**Capability profile**: automated checker exists; fixer is `manual-thinking` at the EP-vs-NC classification boundary.
 
 ## Design-only checks (discovery targets)
 
@@ -219,28 +218,28 @@ Wire segments shorter than a threshold (the 0.0127 mm sliver class);
 wire endpoints / pin positions not on the 50 mil grid. Primary victim
 population: Eagle imports.
 
-**Tier**: 1 candidate (deterministic detection, guided fix: "run Align to Grid")
+**Capability profile**: checker recipe exists (no code yet); projected fixer is `manual-mechanical` ("run Align to Grid").
 
 ### 10. Library dependency audit
 Collect `lib_id` prefixes from the schematic; verify each against the
 configured sym-lib-table(s). Detects the cache-only "works until it
 doesn't" state (Group 1 of the founding session).
 
-**Tier**: 2 candidate (detection + guided remap workflow)
+**Capability profile**: checker recipe exists (no code yet); projected fixer is `manual-mechanical` (guided remap workflow).
 
 ### 11. sch↔pcb title-block drift
 Already prototyped in kproj `docs/phase1/audit-rerun/audit.py`
 (rev/date/title disagreement, placeholder detection, convention
 checks). Merge candidate — same engine, different domain.
 
-**Tier**: 2 candidate (detection + sync guidance)
+**Capability profile**: checker recipe exists (no code yet); projected fixer is `manual-mechanical` (sync guidance).
 
 ### 12. Preconditions (file-lock detection)
 Refuse (or warn) when the project is open in KiCad: lock-file
 detection exists in jBOM (`ProjectContext.is_locked`). File edits with
 the GUI open risk silent overwrite.
 
-**Tier**: 1 (deterministic precondition check)
+**Capability profile**: automated checker exists; fixer is not applicable (precondition gate).
 
 ### 13. Symbol-swap safety pre-check
 Before a Change Symbol operation: compare pin count/positions between
@@ -248,7 +247,7 @@ the embedded cache copy and the replacement library symbol. Identical
 geometry → zero wire risk; differing geometry → warn that wires will
 detach (the GND-swap lesson).
 
-**Tier**: 3 (requires geometry comparison + risk assessment)
+**Capability profile**: checker recipe exists (no code yet); projected fixer is `manual-thinking` (geometry risk assessment).
 
 ### 18. PWR_FLAG-on-driven-net conflict detection
 Before (or after) placing a PWR_FLAG, verify the target net didn't
@@ -263,8 +262,7 @@ CHECKS.md's power-driver doctrine — that the target net's existing
 driver count is `0`. See `docs/DOCTRINE.md` "Every rail needs exactly
 one driver" (Validation) for the recipe that surfaced this.
 
-**Tier**: 1 candidate (deterministic: net driver-count is already
-computable from the netlist export used elsewhere)
+**Capability profile**: checker recipe exists (no code yet) and is mechanically computable from net driver count; projected fixer is `manual-mechanical`.
 
 ### Design-block checks explicitly pruned or deferred (not discovery targets)
 Evaluated and deliberately not built as part of checks #14-15 — see
@@ -280,7 +278,7 @@ per item:
 - Schematic↔PCB design-block parity — on the roadmap, deferred until
   after the schematic side is "complete."
 - General "does an ungrouped region match a catalogued block"
-  discovery — genuinely Tier 3 (subgraph-isomorphism); a real design-only
+  discovery — checker currently missing (subgraph-isomorphism); a real design-only
   discovery target if ever pursued, distinct from #14-15's tractable slice.
 
 ### PCB-domain checks explicitly pruned or deferred (not discovery targets)
@@ -348,7 +346,7 @@ Phase 1 spike aims to establish patterns that enable ongoing evolution:
 - **Plugin/registry architecture**: new detectors, reporters, fixers, validators can be added without modifying core engine
 - **Problem shape vocabulary**: standardized metadata describing detected issues enables fixer marketplace matching
 - **Confidence scoring**: fixers declare confidence levels; framework handles filtering and voting
-- **Incremental automation**: checks start at Tier 2 (user-guided), evolve to Tier 1 (auto-fix) as confidence grows
+- **Incremental automation**: checks may start with `manual-mechanical` or `manual-thinking` fixers, then evolve toward `auto` fixers as confidence grows
 - **Learning from usage**: capture which fixes users accept/reject to refine voting logic
 
 Discovery goal: what primitives and contracts make this extensibility natural rather than bolted-on?
