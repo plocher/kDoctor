@@ -3,17 +3,17 @@
 ## kdoctor's mission: internal KiCad project quality
 
 kdoctor is a **quality mentorship tool** for KiCad PCB designers. It
-improves the source quality of KiCad projects through:
+improves the source quality of KiCad projects in three ways:
 
-- **Policy enforcement**: projects shouldn't have unaddressed ERC/DRC
-  items; exclusions should be minimal and well-justified
-- **Domain knowledge**: mentor users on root causes so they don't
-  repeat mistakes
-- **Mechanical remediation**: automate high-confidence fixes, guide
-  users through recipes for judgment-requiring issues
+- **Policy enforcement**: projects should not have unaddressed ERC/DRC
+  items. Exclusions must be minimal and well justified.
+- **Domain knowledge**: kdoctor teaches users about root causes, so
+  they do not repeat mistakes.
+- **Mechanical remediation**: kdoctor automates high-confidence fixes,
+  and guides users through recipes for issues that need judgment.
 
-With a "good" designer who doesn't make mistakes, kdoctor adds no
-value. For the rest of us, it's a tool to help pretend to be one.
+A designer who never makes mistakes gets no value from kdoctor. For
+the rest of us, kdoctor is a tool that helps us act like one.
 
 ## The quality dependency chain
 
@@ -27,175 +27,231 @@ jBOM (needs clean component attributes for fab/inventory)
 kproj (publishes high-quality project views)
 ```
 
-Once a project is clean, jBOM and kproj benefit; they no longer
+Once a project is clean, jBOM and kproj benefit. They no longer
 **need** kdoctor's help. kdoctor's scope is internal KiCad project
-correctness — poor source quality makes for poor downstream outcomes.
+correctness. Poor source quality causes poor downstream results.
 
 ## Phased evolution
+### Phase 0: Pathfinding
+
+**Goal**: Develop real-world use cases that contain issues. Develop
+tooling and methods to find them. Explore how reporting the issues
+affects user understanding. Develop options to address the findings.
+Implement recipes and automated fixers for them. Just as important,
+reveal dead ends and anti-patterns to guide kDoctor's next phases.
+
+**Deliverables**:
+- `CHECKS.md` and `Pathfinder-FIELD-NOTES.md` list the use-case activities,
+  analysis, conclusions, checks, and fixers from this work. They also
+  hold per-step project plans and reports.
+- The kDoctor repository (`~/Dropbox/KiCad/kDoctor/`) holds `poc/*`
+  example code that implements simple issue detectors, checkers, and
+  fixers.  This example code is fragile and not robust.  As such, it
+  must not be uncritically reused in this spike.
+- Two git-managed KiCad project repositories, each tagged per step:
+  one holds "broken" items that trigger checks, and the other holds
+  the same items fixed, either automatically or by hand, using the
+  recipes.
+  - `~/Dropbox/KiCad/projects/MRCS/cpNode-IOX` and `cpNode-IOX-broken`
+
+**Status**: 5 steps complete.
+1. Create an empty KiCad design project as a baseline.
+2. Add a subsystem to the schematic: power supply, worksheet.
+3. Explore KiCad design blocks.
+4. Add other subsystems to the schematic's netlist: I2C, expander,
+   connectors. Remove the design blocks.
+5. Create a PCB from the schematic.
 
 ### Phase 1: Proof-of-concept spike
 
-**Goal**: Validate the mentorship model works; discover what
-primitives are actually needed; measure how far deterministic tooling
-can go before hitting the "need an LLM" wall.
+**Goal**: Validate that the mentorship model works. Discover what
+primitives are truly needed. Measure how far deterministic tooling can
+go before it hits the "need an LLM" wall or the "KiCad tooling is not
+enough" wall.
 
-**Implementation**: Standalone POC scripts in `poc/` + agent skill
-wrapping them + DOCTRINE.md knowledge. **Reuse jBOM services
-opportunistically when easy** (sexpdata, project resolution,
-kicad-cli locator, etc.); avoid getting stuck on integration details.
+**Implementation**: The Pathfinder phase will leave standalone POC
+scripts in `poc/`, plus the knowledge in `Pathfinder-FIELD-NOTES.md` and
+`CHECKS.md`.
+
+**Use kicad-cli, the KiCad API, jBOM, kproj, and EagleLib2KiCad
+services**: Writing robust sexpdata manipulators is hard, so
+understand and reuse existing tools for this POC spike. Use functional
+abstractions and service API patterns, so future maintainers can
+refactor and improve these choices more easily. Do not spend too much
+time on integration details.
 
 **Non-goals**: DRY obsession, heavy TDD scaffolding, formal project
-management, production packaging. This is a spike — focus on
-discovering if these aspirations are reachable in simple, scalable,
-maintainable forms.
+management, and production packaging. This is a spike. Focus on
+whether these goals are reachable in a simple, scalable, maintainable
+form.
 
 **Success criteria**:
-1. Maximize deterministic coverage (auto-fixes + guided workflows)
-2. Document the judgment boundary (where checks require LLM/human)
-3. Prove the model against real messy projects
-4. Plot foundation for extensible detection/remediation system
-5. Extract lessons learned → inform Phase 2 design
+1. Build an interactive tool that exercises every part of kDoctor's
+   design intent:
+   1. It checks the project and finds design problems.
+   2. It reports each problem, with context and best practices, so the
+      user understands what is wrong and why it matters.
+   3. It suggests options for resolution.
+   4. It applies the resolution the user chooses, or an automated one,
+      through a fixer marketplace.
+   5. It validates that the resolution worked.
+2. Build a CLI version that checks a KiCad project, reports the
+   issues, and suggests options.
+3. Prove the model against real, messy projects.
+4. Record the results in `docs/FIELD-NOTES.md`, and update
+   `CHECKS.md` with status.
 
-**Approach**: Vertical tracer bullets (per Matt Pocock methodology).
-Build complete detector→reporter→fixer→validator slices end-to-end,
-refining the pattern as we go. Let real messy KiCad projects
-(starting with `~/Dropbox/KiCad/projects`) drive priorities rather
-than pre-committing to a feature list.
+**Approach**: Use vertical tracer bullets, per the Matt Pocock
+methodology. Build complete detector→reporter→fixer→validator slices
+end-to-end, and refine the pattern as you go. Let real, messy KiCad
+projects (starting with `~/Dropbox/KiCad/projects`) drive priorities,
+rather than a fixed feature list set in advance.
 
-**Deliverable**: Working tool (not just scripts) demonstrating
-[check → choose → evaluate → fix → verify] loop on multiple check
-types.
+**Do not get stuck on big-project process**: Standard project rules
+require TDD, and require that tests pass before every commit. These
+rules fit a mature project that must avoid regressions and keep
+backward compatibility. This session is an MVP development spike. It
+does **not** share those constraints.
 
-**Proof points** (must demonstrate, not just document):
-A. Interactive issue tracker showing current state across multiple check types
-B. KiCad integration (plugin/IPC/file-based) applying fixes
-C. Fixer marketplace with multiple options + confidence scoring
-
-**Decision questions** (must answer definitively):
-1. Can kdoctor run alongside KiCad and fix open projects, or batch-only?
-2. Plugin viable, or standalone app required?
-3. Does detector→reporter→fixer→validator pattern generalize?
-4. Can problem shapes be classified mechanically?
-5. Does fixer marketplace (multiple options + voting) work?
-6. What % of checks reach Tier 1 auto-fix vs. stuck at Tier 2/3?
-7. Can new checks be added without modifying core engine?
-8. What primitives needed from jBOM vs. built in kdoctor?
-
-**Completion criteria**: Working tool exists + definitive answers to
-questions 1-8 documented in `docs/SPIKE1-FINDINGS.md` + CHECKS.md
-updated with automation status.
-
-**Not success**: Collection of standalone poc/ scripts without
-integrated [check/choose/evaluate/fix/verify] process.
+**Open questions**:
+1. What runtime environment? Consider these options: a plugin inside
+   KiCad, a standalone interactive application alongside KiCad, or a
+   command-line batch `lint` mode.
+2. Does the detector→reporter→options→fixer→validator pattern
+   generalize?
+3. Can you classify problem shapes mechanically?
+4. Does a fixer marketplace (multiple options, plus voting) work?
+5. What percentage of findings can `auto` fixers resolve, versus
+   `manual-mechanical` or `manual-thinking` fixers?
+6. Can you add new checks without changing the core engine?
+7. What primitives does kdoctor need from jBOM, versus what should it
+   build itself?
+8. Tooling to support both checkers and fixers may grow into its own
+   project. Current tooling is spread across many places, which may
+   prove hard to manage. KiCad's own API and `kicad-cli` are very
+   limited. jBOM, kproj, and EagleLib2KiCad each provide separate
+   services. KiCad's own source repository lives at
+   `~/Dropbox/workspace/kicad`. A single, unified KiCad API service
+   might help, or it might be a distraction.
 
 ### Phase 2: Shared primitives library
 
-**Trigger**: When Phase 1 proves the model works and kdoctor/jBOM/kproj
-usage reveals stable primitive contracts.
+**Trigger**: Phase 1 proves the model works, and use of kdoctor,
+jBOM, and kproj reveals stable primitive contracts.
 
-**Action**: Extract jBOM's `services/` + `common/` layers into a
-neutral **`kicad-primitives`** library. Then:
-- jBOM becomes "kicad-primitives + fab/inventory focus"
-- kproj becomes "kicad-primitives + publishing focus"
-- kdoctor becomes "kicad-primitives + quality mentorship focus"
+**Action**: Extract jBOM's `services/` and `common/` layers into a
+neutral `kicad-primitives` library. This library could become what
+KiCad's own API should be.
 
-**License**: Uniform MIT across all three (jBOM's stale AGPL metadata
-corrected in plocher/jBOM#335), so extraction carries no copyleft
-constraints.
+Then:
+- jBOM becomes "kicad-primitives, with a fab and inventory focus".
+- kproj becomes "kicad-primitives, with a publishing focus".
+- kdoctor becomes "kicad-primitives, with a quality-mentorship focus".
 
-**Timing**: Do **not** extract preemptively. Wait for third-consumer
-usage evidence to prove the API surface.
+**License**: Use MIT across all three projects (jBOM's stale AGPL
+metadata is corrected in plocher/jBOM#335). This means the extraction
+carries no copyleft constraints.
+
+**Timing**: Do not extract or optimize the library ahead of need. Wait
+for evidence from a third consumer to prove the API surface.
 
 ## Primitives kdoctor will need
 
-Gaps in jBOM today that kdoctor Phase 1 will discover requirements for:
+kdoctor's Phase 1 work will find gaps in jBOM's current primitives,
+such as:
 
-- ERC/DRC runner + JSON report parser (subprocess `kicad-cli`)
-- Netlist exporter/parser (nets + components sections)
-- `.kicad_pro` JSON reader (also closes kproj's `text_variables` gap)
-- Structure audits per CHECKS.md
-- Public `find_kicad_cli()` extraction
+- An ERC/DRC runner and JSON report parser (subprocess `kicad-cli`)
+- A netlist exporter and parser (nets and components sections)
+- A `.kicad_pro` JSON reader (this also closes kproj's
+  `text_variables` gap)
+- Structure audits, per `CHECKS.md`
+- A public `find_kicad_cli()` extraction
 
-Phase 1 validates these needs; Phase 2 decides where they live.
+Phase 0 touched on these needs. Phase 1 confirms them. Phase 2 decides
+where the primitives live.
 
-## The three tiers of automation
+## Checker/fixer capability model
 
-Phase 1's key research question: **How far can deterministic tooling
-go before requiring LLM judgment?**
+Phase 0's key research question was: how far can automated checkers
+and fixers go before a task needs human judgment? Phase 0 found that
+checkers were easy to build with code. Options and fixers were more
+complex.
 
-**Tier 1: Deterministic detection + safe auto-fix**
+**Some fixers were simple: the `auto` fixer**
 - Power reference renumbering (proven in `poc/renumber_power_refs.py`)
 - Duplicate reference detection
 - Orphan sheet detection
 - Off-grid artifact detection
 - Trace cleanup (overlapping segments)
 
-**Tier 2: Deterministic detection + user-guided fix**
-- ERC/DRC grouping + reporting (proven in `poc/erc_drc_summary.py`)
+**Some fixers showed that simple automation was fragile: the
+`manual-mechanical` fixer**
+- ERC/DRC grouping and reporting (proven in `poc/erc_drc_summary.py`)
 - Missing exclusion comments (detection only)
 - Pad-without-pin audit (needs component knowledge: EP vs NC)
 - Library dependency audit
 - Parity drift reporting
 
-**Tier 3: Requires judgment (the "agent wall")**
-- "Why is this power pin not driven?" → understanding power topology
-- "Should I use PWR_FLAG or fix the pin type?" → doctrine knowledge
-- "Is this exclusion legitimate?" → design intent understanding
-- Root cause explanation + prevention education
+**Some tasks needed `manual-thinking`**
+- "Why is this power pin not driven?" needs an understanding of power
+  topology.
+- "Should I use PWR_FLAG or fix the pin type?" needs doctrine
+  knowledge.
+- "Is this exclusion legitimate?" needs an understanding of design
+  intent.
+- Root cause explanation and prevention education.
 
-Phase 1 pushes Tier 1 and Tier 2 as far as possible; measures where
-Tier 3 begins. Additional Tier 1 opportunities will emerge from using
-the spike tools on real projects (e.g. existing KiCad tools users
-often overlook).
+Phase 0 pushed the first two as far as possible. This Phase 1 spike
+should find more examples, and address the robustness and complexity
+issues found so far.
 
 ## KiCad 11 official API
 
-Design core services as a **facade**: implemented today by file
-parsing + `kicad-cli` subprocess; individual operations re-backed by
-the official IPC API when KiCad 11 lands, without changing contracts.
-File parsing never becomes obsolete (CI containers, historical files,
-corpus audits). What the IPC API uniquely adds is live-GUI
-interaction — the founding session's entire "user drives eeschema,
-agent verifies" loop is the automation target: doctor's growth path is
-driving those GUI edits itself.
+Design core services as a **facade**. Today, file parsing and a
+`kicad-cli` subprocess implement the facade. When KiCad 11 arrives,
+the official IPC API can back individual operations, without changing
+the contracts. File parsing never becomes obsolete: CI containers,
+historical files, and corpus audits all still need it. The IPC API's
+unique addition is live-GUI interaction. The founding session's "user
+drives eeschema, agent verifies" loop is the automation target.
+kdoctor's growth path is to drive those GUI edits itself.
 
 ## Agent wrapper vs. LLM-in-the-loop (Phase 1 open question)
 
-The founding case study used **agent-wrapped tooling**: Warp agent +
-kicad-cli + manual judgment. This worked but was expensive and not
-scalable to other users.
+The founding case study used agent-wrapped tooling: a Warp agent, plus
+`kicad-cli`, plus manual judgment. This worked, but it was expensive
+and did not scale to other users.
 
-Phase 1 will discover whether kdoctor becomes:
+Phase 1 will discover whether kdoctor becomes one of the following.
 
-**Model A: Agent-wrapped tool**
-- kdoctor = deterministic CLI (POC scripts)
-- Warp agent skill reads DOCTRINE.md + invokes kdoctor
-- Agent provides judgment/interpretation
-- User interacts with agent, agent drives tool
+**Agent-wrapped tool**
+- kdoctor is a deterministic CLI (POC scripts).
+- A Warp agent skill reads some artifacts and invokes kdoctor.
+- The agent provides judgment and interpretation.
+- The user interacts with the agent, and the agent drives the tool.
+- Example: "Agent, help me diagnose and fix issues in my KiCad
+  project."
 
-**Model B: LLM-in-the-loop tool**
-- kdoctor = application hosting local LLM internally
-- Tool makes judgment calls using model + DOCTRINE.md
-- User interacts directly with kdoctor CLI
+**LLM-in-the-loop tool**
+- kdoctor is an application that hosts a local LLM.
+- The tool makes judgment calls using the model and some artifacts.
+- The user interacts directly with kdoctor's interface.
 
-**Model C: Hybrid / deferred**
-- Push deterministic tooling (Tier 1/2) as far as possible
-- Discover where judgment is actually needed
-- Defer LLM integration decision until evidence shows ROI
+**Standalone**
+- Push automated checkers and `auto`/`manual-mechanical` fixer recipes
+  as far as possible.
+- Discover where judgment is truly needed.
+- Abandon or defer the LLM integration decision until evidence shows a
+  return on investment.
 
-Phase 1 does not pre-commit to a model. The spike will reveal when
-judgment is needed, what the token budget is, and what UX makes sense.
+Phase 1 does not commit to a model in advance. The spike will show
+when judgment is needed, what the token budget is, and what interface
+makes sense.
 
 ## Model economics
 
-Structure beats model choice: keep token load in compact script
-output. Report/audit relay runs: efficient tier. Interactive
-diagnose-and-fix sessions: sonnet-class (the founding session's
-profile). Reserve top-tier models for forensic anomalies.
-
-## CI endgame
-
-The same doctor checks as a CI gate (KiCad docker images run
-`kicad-cli` headless): every commit gets ERC/DRC/health findings,
-consistent with kproj's never-blocking philosophy — report, don't
-reject, until the project opts in to stricter gating.
+Structure beats model choice: keep the token load in compact script
+output. Use an efficient-tier model for report and audit relay runs.
+Use a sonnet-class model for interactive diagnose-and-fix sessions
+(the founding session's profile). Reserve top-tier models for forensic
+anomalies.
