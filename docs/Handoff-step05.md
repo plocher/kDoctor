@@ -6,7 +6,7 @@ that will guide the activities of this step.
 
 ## Current checkpoint
 All three repos used by the pathfinding effort are committed, git-status-clean, and tagged `step-04-complete-schematic-checkpoint`:
-- **`kDoctor`**: DOCTRINE.md extended with 4 new ERC error patterns (duplicate refdes, unannotated symbols, mixed label scope, design block parameterization limitation). Automation boundaries documented: Tier 2 (manual guidance) for annotation/labels; Tier 3+ (UNSAFE) for design block library edits. Spike 2 investigation scope identified (KiCad API access, spatial-aware tooling).
+- **`kDoctor`**: DOCTRINE.md extended with 4 new ERC error patterns (duplicate refdes, unannotated symbols, mixed label scope, design block parameterization limitation). Automation boundaries documented: `manual-mechanical` fixers for annotation/labels; `manual-thinking`/unsafe-to-automate for design block library edits. Spike 2 investigation scope identified (KiCad API access, spatial-aware tooling).
 - **`cpNode-IOX-broken`**: Schematic complete (64 components, I2C + expander + connectors); 28 ERC violations preserved as permanent "before" fixture. **No PCB started yet.**
 - **`cpNode-IOX`**: Schematic clean (0 ERC errors/warnings); fix workflow validated. **No PCB started yet.**
 
