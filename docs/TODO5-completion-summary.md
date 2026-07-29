@@ -97,7 +97,7 @@ Found 26 local symbols in schematic
    - Updated "Library operations" section
    - Changed title to "~~Known limitation~~: ... (fixed 2026-07-21)"
    - Documented the fix and verification results
-   - Changed status to "Tier 1 (complete)"
+   - Changed status to "Resolved (complete)"
 
 3. **`docs/Handoff-step04.md`**:
    - Struck through TODO#5

@@ -155,7 +155,7 @@ Extend our understanding of kDoctor's problem domain, trying to maintain the fun
 * **Root cause**: Design block placement (or manual editing during block creation) bypasses KiCad's auto-increment safety
 * **Observed**: ERC reports duplicate refdes as error; netlist export warns "annotation errors" to stdout; KiCad Symbol Fields Table shows "mixed values" for affected refdes
 * **Fix**: KiCad GUI → Tools → Annotate Schematic (safe when no PCB exists; requires coordination with PCB when layout started)
-* **Automation tier**: Tier 2 (detector via `kicad-cli sch erc`; fixer blocked by KiCad GUI-only tool)
+* **Automation profile**: automated checker exists (`kicad-cli sch erc`); fixer is `manual-mechanical` (blocked by KiCad GUI-only tool, no CLI access)
 * **poc/* implementation**: Detector exists (`erc_drc_summary.py` reports); fixer requires manual guidance
 
 #### 2. Unannotated symbols (`unannotated`)
@@ -165,7 +165,7 @@ Extend our understanding of kDoctor's problem domain, trying to maintain the fun
 * **Root cause**: Component placed without annotation, or design block contains placeholder
 * **Implications**: Cannot generate manufacturing artifacts
 * **Fix**: KiCad GUI → Tools → Annotate Schematic
-* **Automation tier**: Tier 2 (same blocker as duplicate refdes)
+* **Automation profile**: automated checker exists; fixer is `manual-mechanical` (same blocker as duplicate refdes)
 * **poc/* implementation**: Detector exists; fixer requires manual guidance
 
 #### 3. Mixed local/global label scope (`same_local_global_label`)
@@ -175,7 +175,7 @@ Extend our understanding of kDoctor's problem domain, trying to maintain the fun
 * **Root cause**: Design blocks use global labels at boundaries; intra-sheet hand-wiring may use local labels on same net
 * **Observed**: ERC warning `same_local_global_label`; net connectivity preserved (no functional breakage), but scope intent ambiguous when tracing nets
 * **Fix**: Convert local labels → global labels when connecting to design block nets (establishes consistent scope)
-* **Automation tier**: Tier 2 (requires label ancestry analysis to determine safe conversion direction)
+* **Automation profile**: automated checker exists; fixer is `manual-mechanical` (requires label ancestry analysis to determine safe conversion direction)
 * **poc/* implementation**: Detector exists; fixer requires manual guidance (KiCad GUI label type edit)
 
 #### 4. Multiple net names (`multiple_net_names`) — Design Methodology Issue
@@ -187,7 +187,7 @@ Extend our understanding of kDoctor's problem domain, trying to maintain the fun
 * **Root cause**: Design blocks use global labels (flat namespace), not hierarchical ports (parameterizable boundaries)
 * **Observed**: ERC warning; netlist exports successfully but uses whichever name KiCad selects first; PCB inherits that arbitrary choice
 * **Fix**: Create concrete voltage variants (I2C-3v3, I2C-5v, I2C-12v) instead of parameterized generic blocks
-* **Automation tier**: Tier 3+ (UNSAFE — editing block library + updating instances risks wire detachment)
+* **Automation profile**: automated checker exists; fixer is `manual-thinking`/unsafe-to-automate (editing block library + updating instances risks wire detachment)
 * **Critical finding**: Wire geometry can shift unpredictably when updating block instances; observed empirically (wires physically moved, broke power connector)
 * **poc/* implementation**: Detector exists; fixer **unsafe to automate** — manual guidance only
 
@@ -197,7 +197,7 @@ Extend our understanding of kDoctor's problem domain, trying to maintain the fun
 * **Problem**: Local symbol overrides have drifted from library
 * **Implications**: Updates from library may fail or create unexpected changes
 * **Fix**: Assess drift (intentional vs accidental), restore link or accept divergence
-* **Automation tier**: Tier 2 (symbol_lineage_service provides drift detection; fix requires judgment call)
+* **Automation profile**: automated checker exists (`symbol_lineage_service` provides drift detection); fixer is `manual-thinking` (requires judgment call)
 * **poc/* implementation**: `poc/services/symbol_lineage_service.py` + `poc/check_local_symbol_overrides.py`
 
 ## 6.3. PoC Tooling Implementation (DoD §2 continued)
@@ -208,8 +208,8 @@ Extend our understanding of kDoctor's problem domain, trying to maintain the fun
 * **`poc/services/design_block_service.py`**: Existing design block checks (no changes needed)
 
 **Guidance patterns established**:
-* For Tier 2 fixers (annotation, label scope): poc/* code prompts user with specific KiCad GUI steps
-* For Tier 3+ fixers (design block edits): poc/* code **warns against automation**, provides manual workflow with validation checkpoints
+* For `manual-mechanical` fixers (annotation, label scope): poc/* code prompts user with specific KiCad GUI steps
+* For `manual-thinking`/unsafe-to-automate fixers (design block edits): poc/* code **warns against automation**, provides manual workflow with validation checkpoints
 
 ## 6.4. Fix Workflow Validation (DoD §3)
 ✅ **`cpNode-IOX` sandbox demonstrates complete fix workflow: 0 ERC errors, 0 warnings**
@@ -232,13 +232,13 @@ total: 0
 ## 6.5. DOCTRINE Extensions (DoD §4)
 ✅ **DOCTRINE.md extended with 4 new error patterns** (all include problem/root-cause/reproduction/fix):
 
-1. **Duplicate reference designators** (lines 358-411): problem statement, root cause (design block placement bypasses auto-increment), reproduction recipe (place block with colliding refdes), fix (Tools → Annotate Schematic), automation tier (Tier 2)
+1. **Duplicate reference designators** (lines 358-411): problem statement, root cause (design block placement bypasses auto-increment), reproduction recipe (place block with colliding refdes), fix (Tools → Annotate Schematic), automation profile (automated checker exists; `manual-mechanical` fixer)
 
-2. **Unannotated symbols** (lines 414-458): problem statement, root cause (placement without annotation), reproduction recipe (place symbol, leave refdes as "R?"), fix (Tools → Annotate Schematic), automation tier (Tier 2)
+2. **Unannotated symbols** (lines 414-458): problem statement, root cause (placement without annotation), reproduction recipe (place symbol, leave refdes as "R?"), fix (Tools → Annotate Schematic), automation profile (automated checker exists; `manual-mechanical` fixer)
 
-3. **Consistent label scope per net** (lines 488-559): problem statement, root cause (design blocks use global, hand-wiring uses local), reproduction recipe (place block with global labels, wire to component with local labels), fix (convert local → global), automation tier (Tier 2), empirical fix from Step-04 (converted SCL/SDA local → global)
+3. **Consistent label scope per net** (lines 488-559): problem statement, root cause (design blocks use global, hand-wiring uses local), reproduction recipe (place block with global labels, wire to component with local labels), fix (convert local → global), automation profile (automated checker exists; `manual-mechanical` fixer), empirical fix from Step-04 (converted SCL/SDA local → global)
 
-4. **Design block library edits risk wire detachment** (lines 725-822): problem statement, root cause (blocks embed absolute geometry, KiCad update algorithm not controllable), reproduction recipe (edit block label text, use Update from Library), empirical failure mode (V_{I2C} → +5V change moved wires, broke connector), fix options (avoid parameterization, use concrete variants OR convert to hierarchical sheets), automation tier (**Tier 3+ UNSAFE**)
+4. **Design block library edits risk wire detachment** (lines 725-822): problem statement, root cause (blocks embed absolute geometry, KiCad update algorithm not controllable), reproduction recipe (edit block label text, use Update from Library), empirical failure mode (V_{I2C} → +5V change moved wires, broke connector), fix options (avoid parameterization, use concrete variants OR convert to hierarchical sheets), automation profile (**automated checker exists; `manual-thinking`/unsafe-to-automate fixer**)
 
 ## 6.6. Automation Boundaries Discovered
 **Key finding**: Design block auto-fixers are **fundamentally unsafe** without spatial-aware tooling
@@ -262,7 +262,7 @@ total: 0
 ## 6.7. Questions Answered (Problem Summary §2.2)
 ✅ **Does detector→reporter→fixer→validator model hold up?**
 * **Yes** for detection/reporting/validation
-* **Partially** for fixers: Tier 1 fixers work (power ref renumbering from Step-01); Tier 2 fixers require manual guidance (annotation, labels); Tier 3+ fixers **unsafe** (design blocks)
+* **Partially** for fixers: `auto` fixers work (power ref renumbering from Step-01); `manual-mechanical` fixers require manual guidance (annotation, labels); `manual-thinking`/unsafe-to-automate fixers are **unsafe** (design blocks)
 
 ✅ **What new error classes surface?**
 * 5 classes discovered: duplicate refdes, unannotated symbols, mixed label scope, multiple net names, lib symbol mismatch (already known)
@@ -284,7 +284,7 @@ total: 0
 * `SPCoast.kicad_blocks/I2C-generic`: Preserved as voltage parameterization anti-pattern example
 * `SPCoast.kicad_blocks/I2C-5v`: Demonstrates fix pattern (concrete voltage variant)
 * `SPCoast.kicad_blocks/STEP04-BLOCK-CHANGES.md`: Library restructuring documentation
-* DOCTRINE.md: 4 new error patterns with automation tier assignments
+* DOCTRINE.md: 4 new error patterns with automation profile (checker/fixer) assignments
 * Spike 2 investigation scope: KiCad API/tooling gaps identified
 
 **All repos ready for**:

@@ -30,20 +30,20 @@ Anchored to design concepts first, in the same house style as `CHECKS.md`/`DOCTR
 #### Check: Design-block registration hygiene
 * **Detects**: for a block the checked project actually references via a `group`'s `lib_id`, its metadata (`<Name>.json`) is empty/placeholder, its sibling `.kicad_sch` is missing, or its name violates project naming convention. Deliberately scoped to referenced blocks only; sweeping an entire library for all blocks unused by one project is not actionable when a robust design-block library may contain many blocks intentionally irrelevant to that project.
 * **Why it matters**: an incomplete block library entry looks reusable but silently fails downstream -- discovered broken only when someone actually tries to place or update it. Scoping to referenced blocks means every finding is about something this project actually depends on.
-* **Tier**: 1 (deterministic detection).
-* **Fixer**: none yet -- user edits the block's `.json`/name directly; mechanical Tier 1 fixer is plausible once naming conventions stabilize.
+* **Checker**: automated-checker-exists (deterministic detection).
+* **Fixer**: none yet -- user edits the block's `.json`/name directly; an `auto` fixer is plausible once naming conventions stabilize.
 
 #### Check: Broken block reference
 * **Detects**: a schematic `group`'s `lib_id` doesn't resolve to any registered library/block on disk.
 * **Why it matters (reporter angle)**: the design-block analog of the founding session's `lib_symbol_issues` finding -- the placed content still works today (copied in at placement, not live-linked), so the instance is now a silently orphaned copy: it can no longer be diffed against or updated from its source, and drift accumulates unnoticed. Root cause is almost always a moved/renamed/deleted block folder or a `design-block-lib-table` edit.
-* **Tier**: 1 (deterministic detection).
-* **Fixer**: none yet -- Tier 2/3 judgment call (re-register the missing library, re-point the `lib_id`, or knowingly accept the orphaned copy).
+* **Checker**: automated-checker-exists (deterministic detection).
+* **Fixer**: none yet -- `manual-thinking` judgment call (re-register the missing library, re-point the `lib_id`, or knowingly accept the orphaned copy).
 
 #### Check: Design-block instance drift
 * **Detects**: a placed group's current symbol content (values/footprints/internal wiring) has diverged from the canonical block's own `.kicad_sch`.
 * **Why it matters (reporter angle)**: the centerpiece check -- direct analog of `symbol_lineage_service`'s drift detection, generalized from one symbol to a whole reusable subcircuit. Catches silent local edits never pushed back to (or pulled from) the shared block: a "looks fine, quietly wrong" defect, exactly kdoctor's mission.
-* **Tier**: 1/2 (the diff itself is deterministic; deciding which side is "correct" is a judgment call).
-* **Fixer**: none yet -- Tier 2 guided workflow (re-sync instance from block, or promote the local edit back into the block), same GUI-driven shape as `restore_link`/`update_from_parent` in symbol lineage.
+* **Checker**: automated-checker-exists (the diff itself is deterministic; deciding which side is "correct" is a judgment call).
+* **Fixer**: none yet -- `manual-mechanical`/`manual-thinking` guided workflow (re-sync instance from block, or promote the local edit back into the block), same GUI-driven shape as `restore_link`/`update_from_parent` in symbol lineage.
 
 ### Scoping principle
 Only build checks for **user-caused, user-fixable** issues within a **single project**. Pruned explicitly: anything that only exposes KiCad's internal bookkeeping (UUIDs the user never sees or edits), and anything requiring visibility across multiple projects (kdoctor's scope for this spike is one project at a time; the companion-repo setup is our own testbed methodology, not a pattern real single projects use -- real cross-design consistency belongs to KiCad Variants, which is explicitly off-roadmap).
@@ -57,7 +57,7 @@ Only build checks for **user-caused, user-fixable** issues within a **single pro
 * `check_broken_references()` / `check_referenced_block_hygiene()` -- the two hygiene-family checks above.
 * `compare_instance_to_block(group)` / `check_instance_drift()` -- resolve a group's member UUIDs to their symbol content and diff against the canonical block's own content; direct analog of `symbol_lineage_service.py`'s drift detection at group granularity.
 
-All dataclasses frozen, type-hinted, docstrings on public methods per project rules. Explicitly **not** built: dangling-member/UUID-integrity checks (KiCad-internal bookkeeping, no user visibility or control) and any "does an ungrouped region match a catalogued block" discovery (Tier 3 subgraph-matching problem -- see §5.2 Out of Scope).
+All dataclasses frozen, type-hinted, docstrings on public methods per project rules. Explicitly **not** built: dangling-member/UUID-integrity checks (KiCad-internal bookkeeping, no user visibility or control) and any "does an ungrouped region match a catalogued block" discovery (checker-missing subgraph-matching problem -- see §5.2 Out of Scope).
 
 #### CLI: `poc/check_design_blocks.py`
 Thin argparse adapter (mirrors `check_local_symbol_overrides.py` style): `--schematic PATH` (repeatable), `--design-block-lib-table` (default: standard macOS KiCad 10 prefs path, overridable). Output finding codes: `design_block_metadata_missing`, `design_block_naming_convention`, `design_block_reference_broken`, `design_block_instance_drift` -- neutral pass/fail + evidence per `Spike1.md`'s policy layer (classification into ignore/warning/error stays a later layer, not built here). Prints `findings=<n>` plus `[code] message` lines, matching `check_metadata_conventions.py`'s output convention.
@@ -66,7 +66,7 @@ Thin argparse adapter (mirrors `check_local_symbol_overrides.py` style): `--sche
 Small synthetic sexpr fixtures (not the real Dropbox files), using `unittest` (see §4.1 -- `pytest` is not installed). 11 tests covering: library-table parsing, referenced-block metadata parsing (missing/placeholder description, missing sibling schematic), group/lib_id detection, broken-reference detection, and instance-drift detection (matching, hand-edited-value, and added/removed-symbol fixtures). All passing.
 
 #### Docs updates
-* `docs/CHECKS.md`: added checks #14 (registration hygiene + broken reference audit, Tier 1) and #15 (instance drift, Tier 1/2), plus an explicit "pruned or deferred" note under Design-only checks.
+* `docs/CHECKS.md`: added checks #14 (registration hygiene + broken reference audit; automated checker exists) and #15 (instance drift; automated checker exists, fixer mixed manual-mechanical/manual-thinking), plus an explicit "pruned or deferred" note under Design-only checks.
 * `docs/DOCTRINE.md`: added a "Design blocks" section with three doctrine entries (block reference resolution, referenced-block metadata, instance sync), each written with the CONTEXT.md-style real-world-problem/consequence/root-cause narrative plus a **Reproduction (failure injection)** subsection.
 * `docs/plans/README.md` + this file: the entry/exit document convention and its first exit document.
 * `docs/Handoff-step04.md`: the terse entry document for Step-04, pointing here for rationale.
@@ -101,7 +101,7 @@ jBOM-style Functional Services pattern (one class per capability, thin CLI adapt
 * **Unused registered blocks** (full-library sweep against one project) -- pruned. Not actionable, same shape as "287 unused library symbols": a robust library will contain many blocks a given project has no reason to use.
 * **Dangling group-member UUIDs / group structural sanity** -- pruned. UUIDs are KiCad's internal bookkeeping; the user has no visibility or control over them, so a finding here isn't user-actionable.
 * **Cross-project / cross-instance consistency and sibling-companion parity** -- pruned from this check family's scope. `cpNode-IOX`/`cpNode-IOX-broken` are siblings only as kdoctor's own before/after testbed; real single KiCad projects don't have a sibling to compare against. Real cross-design consistency is what KiCad Variants are for, which is explicitly off-roadmap.
-* **General "ungrouped subcircuit matches a catalogued block" discovery** -- Tier 3 (agent-wall) subgraph-isomorphism problem; belongs in `CHECKS.md`'s design-only/discovery-targets section, not built now.
+* **General "ungrouped subcircuit matches a catalogued block" discovery** -- checker-missing, `manual-thinking`-at-best (agent-wall) subgraph-isomorphism problem; belongs in `CHECKS.md`'s design-only/discovery-targets section, not built now.
 * **Schematic↔PCB design-block parity** -- on the roadmap, but deferred: sequenced for after the schematic side is "complete," not part of this pass.
 * **I2C / Expander / Connector block extraction** -- deferred until this first design-block check slice is validated.
 
