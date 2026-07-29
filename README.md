@@ -33,7 +33,7 @@ Interactive companion tool (KiCad plugin or standalone app) that maintains a liv
 - Can kdoctor run alongside KiCad and fix open projects?
 - Does detector→reporter→fixer→validator pattern generalize?
 - Is fixer marketplace (multiple options + voting) viable?
-- What checks reach Tier 1 auto-fix vs. stuck at Tier 2/3?
+- Which findings have `auto` fixers vs. `manual-mechanical` or `manual-thinking` fixers?
 
 ## Founding case study
 
@@ -61,8 +61,8 @@ kproj (publishes project views)
 
 ## Documents
 
-- **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** — mission, phased evolution, spike definition of done, three automation tiers
-- **[`docs/CHECKS.md`](docs/CHECKS.md)** — detector catalog with tier annotations and extensibility goals
+- **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** — mission, phased evolution, spike definition of done, checker/fixer capability model
+- **[`docs/CHECKS.md`](docs/CHECKS.md)** — checker catalog with checker/fixer capability annotations and extensibility goals
 - **[`docs/DOCTRINE.md`](docs/DOCTRINE.md)** — fix doctrine structured as automation spec (detection/classification/fix/validation per entry)
 - **[`docs/CONTEXT.md`](docs/CONTEXT.md)** — founding case study, verified workflow, KiCad 10 mechanics learned the hard way
 - **[`poc/`](poc/)** — proof-of-concept scripts (power ref renumbering, ERC/DRC summarizer)
